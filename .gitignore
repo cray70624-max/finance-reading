@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+*.log
+
+# 本地环境与密钥
+.env
+.encd
+.trae/
+
+# 运行时生成的数据（上传报告、页图缓存、删除留档）
+data/pagecache/
+data/raw/uploads/
+data/packs/.trash/
+data/packs/upload-*.json
+
+# 系统与无关大文件
+.DS_Store
+*.mp4
+欢送*

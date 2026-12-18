@@ -1,0 +1,1372 @@
+{
+  "pages": {
+    "10": {
+      "pdfPage": 10,
+      "printedPage": "9",
+      "image": "assets/pdf-pages/p010.png",
+      "section": "第二节 公司简介和主要财务指标 · 六、主要会计数据和财务指标",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "12": {
+      "pdfPage": 12,
+      "printedPage": "11",
+      "image": "assets/pdf-pages/p012.png",
+      "section": "第二节 公司简介和主要财务指标 · 九、非经常性损益项目及金额",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "51": {
+      "pdfPage": 51,
+      "printedPage": "50",
+      "image": "assets/pdf-pages/p051.png",
+      "section": "第四节 经营情况讨论与分析 · 二、主营业务分析 · 营业收入构成",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "52": {
+      "pdfPage": 52,
+      "printedPage": "51",
+      "image": "assets/pdf-pages/p052.png",
+      "section": "第四节 经营情况讨论与分析 · 分产品毛利率",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "55": {
+      "pdfPage": 55,
+      "printedPage": "54",
+      "image": "assets/pdf-pages/p055.png",
+      "section": "第四节 经营情况讨论与分析 · 研发投入 / 五、现金流",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "56": {
+      "pdfPage": 56,
+      "printedPage": "55",
+      "image": "assets/pdf-pages/p056.png",
+      "section": "第四节 经营情况讨论与分析 · 六、资产及负债状况分析",
+      "landscape": false,
+      "w": 595.2,
+      "h": 842.0
+    },
+    "153": {
+      "pdfPage": 153,
+      "printedPage": "152",
+      "image": "assets/pdf-pages/p153.png",
+      "section": "第十节 财务报告 · 一、审计报告 · 审计意见与关键审计事项汇总",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "155": {
+      "pdfPage": 155,
+      "printedPage": "154",
+      "image": "assets/pdf-pages/p155.png",
+      "section": "第十节 财务报告 · 审计报告 · 三、关键审计事项（二）商誉减值测试",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "159": {
+      "pdfPage": 159,
+      "printedPage": "158",
+      "image": "assets/pdf-pages/p159.png",
+      "section": "第十节 财务报告 · 合并及公司资产负债表（资产）",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "160": {
+      "pdfPage": 160,
+      "printedPage": "159",
+      "image": "assets/pdf-pages/p160.png",
+      "section": "第十节 财务报告 · 合并及公司资产负债表（负债和股东权益）",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "161": {
+      "pdfPage": 161,
+      "printedPage": "160",
+      "image": "assets/pdf-pages/p161.png",
+      "section": "第十节 财务报告 · 合并及公司利润表",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "163": {
+      "pdfPage": 163,
+      "printedPage": "162",
+      "image": "assets/pdf-pages/p163.png",
+      "section": "第十节 财务报告 · 合并及公司现金流量表",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "186": {
+      "pdfPage": 186,
+      "printedPage": "185",
+      "image": "assets/pdf-pages/p186.png",
+      "section": "附注 二、主要会计政策 (17)(g) 研究与开发",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "211": {
+      "pdfPage": 211,
+      "printedPage": "210",
+      "image": "assets/pdf-pages/p211.png",
+      "section": "附注 四、合并财务报表项目附注 (4) 应收账款",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "212": {
+      "pdfPage": 212,
+      "printedPage": "211",
+      "image": "assets/pdf-pages/p212.png",
+      "section": "附注 四、合并财务报表项目附注 (4)(b) 应收账款坏账准备",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "229": {
+      "pdfPage": 229,
+      "printedPage": "228",
+      "image": "assets/pdf-pages/p229.png",
+      "section": "附注 四、合并财务报表项目附注 (21) 商誉",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "232": {
+      "pdfPage": 232,
+      "printedPage": "231",
+      "image": "assets/pdf-pages/p232.png",
+      "section": "附注 四、合并财务报表项目附注 (25) 资产减值及损失准备",
+      "landscape": true,
+      "w": 841.9,
+      "h": 595.3
+    },
+    "234": {
+      "pdfPage": 234,
+      "printedPage": "233",
+      "image": "assets/pdf-pages/p234.png",
+      "section": "附注 四、合并财务报表项目附注 (30) 应付账款 / (31) 合同负债",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "245": {
+      "pdfPage": 245,
+      "printedPage": "244",
+      "image": "assets/pdf-pages/p245.png",
+      "section": "附注 四、合并财务报表项目附注 (48)(a) 主营业务收入与成本（分产品）",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "247": {
+      "pdfPage": 247,
+      "printedPage": "246",
+      "image": "assets/pdf-pages/p247.png",
+      "section": "附注 四、合并财务报表项目附注 (51) 销售费用 / (52) 管理费用",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    },
+    "254": {
+      "pdfPage": 254,
+      "printedPage": "253",
+      "image": "assets/pdf-pages/p254.png",
+      "section": "附注 四、合并财务报表项目附注 (63)(h) 现金流量表补充资料",
+      "landscape": false,
+      "w": 595.3,
+      "h": 841.9
+    }
+  },
+  "anchors": {
+    "a-kpi-rev": {
+      "id": "a-kpi-rev",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.59039,
+          "w": 0.79643,
+          "h": 0.0124
+        }
+      ]
+    },
+    "a-kpi-np-parent": {
+      "id": "a-kpi-np-parent",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.61761,
+          "w": 0.79643,
+          "h": 0.0124
+        }
+      ]
+    },
+    "a-kpi-np-deduct": {
+      "id": "a-kpi-np-deduct",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.43254,
+          "y": 0.65181,
+          "w": 0.46857,
+          "h": 0.01183
+        }
+      ]
+    },
+    "a-kpi-ocf": {
+      "id": "a-kpi-ocf",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.68473,
+          "w": 0.79643,
+          "h": 0.01254
+        }
+      ]
+    },
+    "a-kpi-eps": {
+      "id": "a-kpi-eps",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.71209,
+          "w": 0.79643,
+          "h": 0.0124
+        }
+      ]
+    },
+    "a-kpi-roe": {
+      "id": "a-kpi-roe",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.76657,
+          "w": 0.79643,
+          "h": 0.0124
+        }
+      ]
+    },
+    "a-kpi-assets": {
+      "id": "a-kpi-assets",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.82657,
+          "w": 0.79643,
+          "h": 0.01254
+        }
+      ]
+    },
+    "a-kpi-equity": {
+      "id": "a-kpi-equity",
+      "pdfPage": 10,
+      "rects": [
+        {
+          "x": 0.10468,
+          "y": 0.85393,
+          "w": 0.79643,
+          "h": 0.0124
+        }
+      ]
+    },
+    "a-nonrecur-total": {
+      "id": "a-nonrecur-total",
+      "pdfPage": 12,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.36049,
+          "w": 0.7493,
+          "h": 0.01197
+        }
+      ]
+    },
+    "a-nonrecur-other": {
+      "id": "a-nonrecur-other",
+      "pdfPage": 12,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.26141,
+          "w": 0.68717,
+          "h": 0.01183
+        }
+      ]
+    },
+    "a-rev-total": {
+      "id": "a-rev-total",
+      "pdfPage": 51,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.61362,
+          "w": 0.80394,
+          "h": 0.01212
+        }
+      ]
+    },
+    "a-rev-yoy": {
+      "id": "a-rev-yoy",
+      "pdfPage": 51,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.61362,
+          "w": 0.80394,
+          "h": 0.01212
+        }
+      ]
+    },
+    "a-gross-margin-hvac": {
+      "id": "a-gross-margin-hvac",
+      "pdfPage": 52,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.37261,
+          "w": 0.80334,
+          "h": 0.01212
+        }
+      ]
+    },
+    "a-rd-invest": {
+      "id": "a-rd-invest",
+      "pdfPage": 55,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.29134,
+          "w": 0.80293,
+          "h": 0.01511
+        }
+      ]
+    },
+    "a-rd-ratio": {
+      "id": "a-rd-ratio",
+      "pdfPage": 55,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.31746,
+          "w": 0.80293,
+          "h": 0.01511
+        }
+      ]
+    },
+    "a-rd-cap-none": {
+      "id": "a-rd-cap-none",
+      "pdfPage": 55,
+      "rects": [
+        {
+          "x": 0.0952,
+          "y": 0.43012,
+          "w": 0.378,
+          "h": 0.03306
+        }
+      ]
+    },
+    "a-ocf-summary": {
+      "id": "a-ocf-summary",
+      "pdfPage": 55,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.61932,
+          "w": 0.80293,
+          "h": 0.01511
+        }
+      ]
+    },
+    "a-ar": {
+      "id": "a-ar",
+      "pdfPage": 56,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.5378,
+          "w": 0.62629,
+          "h": 0.012
+        }
+      ]
+    },
+    "a-contract-liab": {
+      "id": "a-contract-liab",
+      "pdfPage": 56,
+      "rects": [
+        {
+          "x": 0.10044,
+          "y": 0.77954,
+          "w": 0.62629,
+          "h": 0.012
+        }
+      ]
+    },
+    "a-ocf-diff-reason": {
+      "id": "a-ocf-diff-reason",
+      "pdfPage": 56,
+      "rects": [
+        {
+          "x": 0.0952,
+          "y": 0.23209,
+          "w": 0.80978,
+          "h": 0.04033
+        }
+      ]
+    },
+    "a-audit-opinion": {
+      "id": "a-audit-opinion",
+      "pdfPage": 153,
+      "rects": [
+        {
+          "x": 0.09756,
+          "y": 0.21214,
+          "w": 0.50581,
+          "h": 0.01183
+        }
+      ]
+    },
+    "a-kam-list": {
+      "id": "a-kam-list",
+      "pdfPage": 153,
+      "rects": [
+        {
+          "x": 0.14275,
+          "y": 0.88257,
+          "w": 0.29418,
+          "h": 0.03047
+        }
+      ]
+    },
+    "a-kam-goodwill": {
+      "id": "a-kam-goodwill",
+      "pdfPage": 155,
+      "rects": [
+        {
+          "x": 0.09514,
+          "y": 0.36769,
+          "w": 0.33959,
+          "h": 0.01422
+        }
+      ]
+    },
+    "a-kam-no-impair": {
+      "id": "a-kam-no-impair",
+      "pdfPage": 155,
+      "rects": [
+        {
+          "x": 0.09514,
+          "y": 0.54233,
+          "w": 0.33548,
+          "h": 0.01254
+        }
+      ]
+    },
+    "a-kam-conclusion": {
+      "id": "a-kam-conclusion",
+      "pdfPage": 155,
+      "rects": [
+        {
+          "x": 0.4504,
+          "y": 0.64693,
+          "w": 0.40691,
+          "h": 0.04644
+        }
+      ]
+    },
+    "a-bs-notes-recv": {
+      "id": "a-bs-notes-recv",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.31244,
+          "w": 0.71431,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-ar": {
+      "id": "a-bs-ar",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.32787,
+          "w": 0.71431,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-fin-assets": {
+      "id": "a-bs-fin-assets",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.34326,
+          "w": 0.71431,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-intangible": {
+      "id": "a-bs-intangible",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.66669,
+          "w": 0.71411,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-goodwill": {
+      "id": "a-bs-goodwill",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.68208,
+          "w": 0.71431,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-total-assets": {
+      "id": "a-bs-total-assets",
+      "pdfPage": 159,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.77448,
+          "w": 0.73084,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-bs-ap": {
+      "id": "a-bs-ap",
+      "pdfPage": 160,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.33043,
+          "w": 0.71431,
+          "h": 0.01419
+        }
+      ]
+    },
+    "a-bs-contract-liab": {
+      "id": "a-bs-contract-liab",
+      "pdfPage": 160,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.34511,
+          "w": 0.71431,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-bs-total-liab": {
+      "id": "a-bs-total-liab",
+      "pdfPage": 160,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.6245,
+          "w": 0.73084,
+          "h": 0.01419
+        }
+      ]
+    },
+    "a-bs-equity-parent": {
+      "id": "a-bs-equity-parent",
+      "pdfPage": 160,
+      "rects": [
+        {
+          "x": 0.1619,
+          "y": 0.78671,
+          "w": 0.71411,
+          "h": 0.01364
+        }
+      ]
+    },
+    "a-bs-total-equity": {
+      "id": "a-bs-total-equity",
+      "pdfPage": 160,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.81609,
+          "w": 0.73084,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-is-total-rev": {
+      "id": "a-is-total-rev",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.21694,
+          "w": 0.73346,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-interest": {
+      "id": "a-is-interest",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.22862,
+          "y": 0.26369,
+          "w": 0.65002,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-fee": {
+      "id": "a-is-fee",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.22862,
+          "y": 0.27908,
+          "w": 0.65002,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-revenue": {
+      "id": "a-is-revenue",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.2483,
+          "w": 0.70021,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-rd": {
+      "id": "a-is-rd",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.38759,
+          "w": 0.66675,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-total-profit": {
+      "id": "a-is-total-profit",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.69676,
+          "w": 0.73346,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-net-profit": {
+      "id": "a-is-net-profit",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.74223,
+          "w": 0.73346,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-minority": {
+      "id": "a-is-minority",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.22398,
+          "y": 0.88194,
+          "w": 0.65465,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-parent-np": {
+      "id": "a-is-parent-np",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.24051,
+          "y": 0.86655,
+          "w": 0.63813,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-cost": {
+      "id": "a-is-cost",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.29505,
+          "w": 0.70585,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-is-tax-surcharge": {
+      "id": "a-is-tax-surcharge",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.34141,
+          "w": 0.67239,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-selling": {
+      "id": "a-is-selling",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.3568,
+          "w": 0.66675,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-admin": {
+      "id": "a-is-admin",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.37219,
+          "w": 0.67239,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-finance": {
+      "id": "a-is-finance",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.40298,
+          "w": 0.66675,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-other-income": {
+      "id": "a-is-other-income",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.45044,
+          "w": 0.70021,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-invest-income": {
+      "id": "a-is-invest-income",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.48123,
+          "w": 0.66675,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-fv": {
+      "id": "a-is-fv",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.22882,
+          "y": 0.55936,
+          "w": 0.65546,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-is-credit": {
+      "id": "a-is-credit",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.57475,
+          "w": 0.66695,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-is-asset-impair": {
+      "id": "a-is-asset-impair",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.59015,
+          "w": 0.66675,
+          "h": 0.01405
+        }
+      ]
+    },
+    "a-is-disposal": {
+      "id": "a-is-disposal",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.21189,
+          "y": 0.60568,
+          "w": 0.67239,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-op-profit": {
+      "id": "a-is-op-profit",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.63576,
+          "w": 0.73346,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-nonop-income": {
+      "id": "a-is-nonop-income",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.65115,
+          "w": 0.70021,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-nonop-expense": {
+      "id": "a-is-nonop-expense",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.66654,
+          "w": 0.70585,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-is-income-tax": {
+      "id": "a-is-income-tax",
+      "pdfPage": 161,
+      "rects": [
+        {
+          "x": 0.17843,
+          "y": 0.71215,
+          "w": 0.70585,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-cf-cash-sales": {
+      "id": "a-cf-cash-sales",
+      "pdfPage": 163,
+      "rects": [
+        {
+          "x": 0.17137,
+          "y": 0.19264,
+          "w": 0.70375,
+          "h": 0.01122
+        }
+      ]
+    },
+    "a-cf-ocf": {
+      "id": "a-cf-ocf",
+      "pdfPage": 163,
+      "rects": [
+        {
+          "x": 0.17137,
+          "y": 0.40675,
+          "w": 0.70395,
+          "h": 0.01108
+        }
+      ]
+    },
+    "a-cf-buy-goods": {
+      "id": "a-cf-buy-goods",
+      "pdfPage": 163,
+      "rects": [
+        {
+          "x": 0.17137,
+          "y": 0.28799,
+          "w": 0.70375,
+          "h": 0.01108
+        }
+      ]
+    },
+    "a-policy-dev-exp": {
+      "id": "a-policy-dev-exp",
+      "pdfPage": 186,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.87057,
+          "w": 0.67263,
+          "h": 0.01425
+        }
+      ]
+    },
+    "a-ar-gross": {
+      "id": "a-ar-gross",
+      "pdfPage": 211,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.57056,
+          "w": 0.67234,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-ar-baddebt": {
+      "id": "a-ar-baddebt",
+      "pdfPage": 211,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.58909,
+          "w": 0.67919,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-ar-aging-1y": {
+      "id": "a-ar-aging-1y",
+      "pdfPage": 211,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.71238,
+          "w": 0.67234,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-ar-no-overdue": {
+      "id": "a-ar-no-overdue",
+      "pdfPage": 211,
+      "rects": [
+        {
+          "x": 0.20463,
+          "y": 0.83998,
+          "w": 0.68,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-ar-baddebt-single": {
+      "id": "a-ar-baddebt-single",
+      "pdfPage": 212,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.39015,
+          "w": 0.67138,
+          "h": 0.02103
+        }
+      ]
+    },
+    "a-ar-baddebt-combined": {
+      "id": "a-ar-baddebt-combined",
+      "pdfPage": 212,
+      "rects": [
+        {
+          "x": 0.48487,
+          "y": 0.75563,
+          "w": 0.398,
+          "h": 0.01319
+        }
+      ]
+    },
+    "a-gw-kuka": {
+      "id": "a-gw-kuka",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.227,
+          "y": 0.33209,
+          "w": 0.65097,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-gw-total-gross": {
+      "id": "a-gw-total-gross",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.5619,
+          "y": 0.40549,
+          "w": 0.31608,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-gw-impair": {
+      "id": "a-gw-impair",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.42302,
+          "w": 0.67899,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-gw-net": {
+      "id": "a-gw-net",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.5619,
+          "y": 0.44098,
+          "w": 0.31608,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-gw-assumption": {
+      "id": "a-gw-assumption",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.6231,
+          "w": 0.67365,
+          "h": 0.07068
+        }
+      ]
+    },
+    "a-gw-no-impair": {
+      "id": "a-gw-no-impair",
+      "pdfPage": 229,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.69642,
+          "w": 0.5903,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-gw-impair-move": {
+      "id": "a-gw-impair-move",
+      "pdfPage": 232,
+      "rects": [
+        {
+          "x": 0.14526,
+          "y": 0.61993,
+          "w": 0.76792,
+          "h": 0.01966
+        }
+      ]
+    },
+    "a-contract-liab-note": {
+      "id": "a-contract-liab-note",
+      "pdfPage": 234,
+      "rects": [
+        {
+          "x": 0.5619,
+          "y": 0.47333,
+          "w": 0.31628,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-contract-liab-90": {
+      "id": "a-contract-liab-90",
+      "pdfPage": 234,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.50683,
+          "w": 0.67641,
+          "h": 0.03442
+        }
+      ]
+    },
+    "a-ap-note": {
+      "id": "a-ap-note",
+      "pdfPage": 234,
+      "rects": [
+        {
+          "x": 0.5619,
+          "y": 0.27817,
+          "w": 0.31608,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-rev-segment": {
+      "id": "a-rev-segment",
+      "pdfPage": 245,
+      "rects": [
+        {
+          "x": 0.20544,
+          "y": 0.66127,
+          "w": 0.67138,
+          "h": 0.0139
+        }
+      ]
+    },
+    "a-selling-note": {
+      "id": "a-selling-note",
+      "pdfPage": 247,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.33237,
+          "w": 0.1467,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-admin-note": {
+      "id": "a-admin-note",
+      "pdfPage": 247,
+      "rects": [
+        {
+          "x": 0.14517,
+          "y": 0.51054,
+          "w": 0.1467,
+          "h": 0.01589
+        }
+      ]
+    },
+    "a-recon-np": {
+      "id": "a-recon-np",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.3091,
+          "w": 0.67254,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-impair": {
+      "id": "a-recon-impair",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.32767,
+          "w": 0.67254,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-recon-credit": {
+      "id": "a-recon-credit",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.34605,
+          "w": 0.63202,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-dep": {
+      "id": "a-recon-dep",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.36458,
+          "w": 0.63202,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-disposal": {
+      "id": "a-recon-disposal",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.38311,
+          "w": 0.63202,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-recon-fv": {
+      "id": "a-recon-fv",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.4015,
+          "w": 0.63202,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-finance": {
+      "id": "a-recon-finance",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.42003,
+          "w": 0.63888,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-invest": {
+      "id": "a-recon-invest",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.43856,
+          "w": 0.63867,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-dta": {
+      "id": "a-recon-dta",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.45709,
+          "w": 0.63888,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-recon-dtl": {
+      "id": "a-recon-dtl",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.47547,
+          "w": 0.63867,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-inventory": {
+      "id": "a-recon-inventory",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.494,
+          "w": 0.63867,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-ar": {
+      "id": "a-recon-ar",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.51253,
+          "w": 0.63867,
+          "h": 0.01675
+        }
+      ]
+    },
+    "a-recon-ap": {
+      "id": "a-recon-ap",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.53092,
+          "w": 0.63202,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-share": {
+      "id": "a-recon-share",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.24615,
+          "y": 0.54947,
+          "w": 0.63202,
+          "h": 0.01689
+        }
+      ]
+    },
+    "a-recon-net": {
+      "id": "a-recon-net",
+      "pdfPage": 254,
+      "rects": [
+        {
+          "x": 0.20564,
+          "y": 0.56857,
+          "w": 0.67254,
+          "h": 0.01689
+        }
+      ]
+    }
+  },
+  "missing": []
+}

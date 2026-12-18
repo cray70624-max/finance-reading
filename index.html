@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>财报证据阅读器 · 上传解析 · 标准三表 · 判断工作台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d1d1f'/%3E%3Ctext x='16' y='22' font-size='15' text-anchor='middle' fill='%23ffffff' font-family='-apple-system,PingFang SC'%3E%E8%AF%81%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">证</div>
+    <div class="brand-text">
+      <div class="brand-name">财报证据阅读器</div>
+      <div class="brand-sub">上传解析 · 标准三表 · 判断工作台</div>
+    </div>
+  </div>
+
+  <button class="rail-toggle" id="railToggle" aria-label="公司列表">☰</button>
+  <div class="viewswitch" id="viewSwitch">
+    <button class="vs" data-view="parse">解析台</button>
+    <button class="vs" data-view="finance">财务数据分析</button>
+  </div>
+
+  <form class="claim-form" id="claimForm" autocomplete="off">
+    <input id="claimInput" type="search" placeholder="输入一个观点，找年报里的支持与反对证据" aria-label="观点检索">
+    <button class="claim-go" type="submit">查证据</button>
+  </form>
+
+  <div class="report-pill" id="reportPill"></div>
+
+  <div class="topbar-actions">
+    <button class="btn ghost" id="btnBoundary">边界测试</button>
+    <button class="btn ghost" id="btnReconcile">勾稽校验<span class="badge-ok" id="reconBadge">—</span></button>
+    <button class="btn solid" id="btnExport">导出证据链</button>
+  </div>
+</header>
+
+<section class="taskbar" id="taskbar">
+  <span class="taskbar-label" id="taskbarLabel">工作区</span>
+  <div class="task-tabs" id="taskTabs"></div>
+  <span class="taskbar-hint" id="taskbarHint"></span>
+</section>
+
+<div class="viewscrim" id="viewScrim"></div>
+<div class="viewscrim" id="expandScrim"></div>
+<main class="workbench">
+  <aside class="rail rail-left" id="leftRail"></aside>
+  <section class="rail rail-center" id="center"></section>
+  <aside class="rail rail-right" id="viewer">
+    <div class="viewer-grip" id="viewerGrip" title="拖动调整宽度"></div>
+    <div class="viewer-move" id="viewerMove" title="按住拖动移动面板"></div>
+    <div class="viewer-tabs" id="viewerTabs">
+      <button class="vt active" data-rtab="detail">科目详情</button>
+      <button class="vt" data-rtab="page">原文</button>
+      <button class="vt-close" data-closeview="1" aria-label="收起面板">✕</button>
+    </div>
+    <div class="viewer-head">
+      <span class="viewer-kicker">原文</span>
+      <span class="viewer-page" id="viewerPage">未选择</span>
+      <div class="viewer-tools">
+        <button class="btn tiny" id="vZoomOut" title="缩小">−</button>
+        <span class="zoom-label" id="vZoomLabel">适应</span>
+        <button class="btn tiny" id="vZoomIn" title="放大">+</button>
+        <button class="btn tiny" id="vExpand">全屏</button>
+      </div>
+    </div>
+    <div class="viewer-body" id="viewerBody">
+      <div class="viewer-empty" id="viewerEmpty">
+        <div class="ve-icon">◫</div>
+        <div class="ve-title">点任意一行</div>
+        <div class="ve-text">这里会打开年报对应页面，高亮到具体行。<br>同时标注 PDF 页序与印刷页码。</div>
+      </div>
+      <div class="detail-pane" id="detailPane" hidden></div>
+      <div class="page-stage" id="pageStage" hidden>
+        <img class="page-img" id="pageImg" alt="年报页面">
+        <div class="hl-layer" id="hlLayer"></div>
+      </div>
+    </div>
+    <div class="viewer-foot">
+      <div class="vf-info" id="vfInfo"></div>
+      <div class="vf-nav">
+        <button class="btn tiny" id="vPrev" title="上一页">‹</button>
+        <button class="btn tiny" id="vNext" title="下一页">›</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer class="footnote">
+  <span class="legend">
+    <span class="lg"><i class="sw fact"></i>报表事实</span>
+    <span class="lg"><i class="sw calc"></i>可复算</span>
+    <span class="lg"><i class="sw inference"></i>待验证假设</span>
+    <span class="lg"><i class="sw undisclosed"></i>未披露 / 未解析</span>
+  </span>
+  <span class="footnote-sep"></span>
+  <span class="footnote-dot"></span>
+  <span id="footnoteText"></span>
+</footer>
+
+<!-- 上传与解析进度 -->
+<div class="modal" id="uploadModal" aria-hidden="true">
+  <div class="modal-scrim" data-close="uploadModal"></div>
+  <div class="modal-frame centered mid-frame">
+    <div class="critique-head">
+      <div>
+        <div class="source-kicker">板块一 · 解析台</div>
+        <h2>上传年报 PDF</h2>
+      </div>
+      <button class="icon-btn" data-close="uploadModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="up-body" id="upBody">
+      <div class="up-meta" id="upMeta"></div>
+      <div class="dropzone" id="dropzone">
+        <div class="dz-icon">⇪</div>
+        <div class="dz-t">把年报 PDF 拖到这里，或点击选择（支持一次多选）</div>
+        <div class="dz-s">支持批量上传 · 单份最大 500MB · 三表为图片页时自动 OCR · 自动定位合并三表 · 抽不出来的科目会标为「未识别」</div>
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
+      </div>
+      <div class="up-queue" id="upQueue" hidden></div>
+      <div class="up-fail" id="upFail" hidden></div>
+      <div class="up-progress" id="upProgress" hidden>
+        <div class="up-stages" id="upStages"></div>
+        <div class="up-bar"><i id="upBar"></i></div>
+        <div class="up-msg" id="upMsg"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 边界测试 -->
+<div class="modal" id="boundaryModal" aria-hidden="true">
+  <div class="modal-scrim" data-close="boundaryModal"></div>
+  <div class="modal-frame centered wide-frame">
+    <div class="critique-head">
+      <div><div class="source-kicker">辅助模式 · 自检</div><h2 id="btTitle"></h2></div>
+      <button class="icon-btn" data-close="boundaryModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="critique-intro" id="btIntro"></div>
+    <div class="bt-list" id="btList"></div>
+  </div>
+</div>
+
+<!-- 勾稽校验 -->
+<div class="modal" id="reconModal" aria-hidden="true">
+  <div class="modal-scrim" data-close="reconModal"></div>
+  <div class="modal-frame centered mid-frame">
+    <div class="critique-head">
+      <div><div class="source-kicker">计算与检查层</div><h2>这些数字能不能互相对上？</h2></div>
+      <button class="icon-btn" data-close="reconModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="critique-intro" id="reconIntro"></div>
+    <div class="recon-list" id="reconList"></div>
+  </div>
+</div>
+
+<!-- 观点核验 -->
+<div class="modal" id="claimModal" aria-hidden="true">
+  <div class="modal-scrim" data-close="claimModal"></div>
+  <div class="modal-frame centered mid-frame claim-frame">
+    <div class="critique-head">
+      <div><div class="source-kicker">观点核验</div><h2 id="claimTitle">这个说法，年报支持吗？</h2></div>
+      <button class="icon-btn" data-close="claimModal" aria-label="关闭">✕</button>
+    </div>
+    <div class="critique-intro" id="claimIntro"></div>
+    <div id="claimBody"></div>
+  </div>
+</div>
+
+<div id="printSheet" class="print-sheet"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

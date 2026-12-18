@@ -1,0 +1,2085 @@
+{
+  "meta": {
+    "product": "财报证据阅读器",
+    "tagline": "把一句话拆成事实、解释和假设",
+    "version": "2.0 · 公益版",
+    "track": "社会公益 · 金融消费者信息核验",
+    "disclaimer": "本工具仅用于公开信息的核验与学习，不构成任何投资建议，也不对证券作任何评价。所有结论均标注证据边界。",
+    "scope": "支持范围：一家非金融上市公司（美的集团 000333.SZ）的一个年度报告（2023 年，含 2022 年比较期），围绕三条固定阅读任务。不含荐股、目标价、买卖建议，不做财务造假判定，不做跨公司排名，不做扫描件 OCR。",
+    "humanReview": "本 Demo 的案例数据由人工逐项核对：每个数字都对照过年报 PDF 的对应页与行，复算结果与年报披露值逐位比对。不把预先整理的案例包装成「任意年报自动解析」。",
+    "layers": [
+      {
+        "id": "evidence",
+        "name": "证据层",
+        "desc": "报告名、PDF 页序与印刷页码、表格/段落、字段名、数值/单位/期间/口径、原文定位。所有数字都能点回原页。"
+      },
+      {
+        "id": "calc",
+        "name": "计算与检查层",
+        "desc": "本期与上期比较、单位统一、公式复算、口径检查、缺失值提示。全部由确定性代码执行，不交给生成式回答。"
+      },
+      {
+        "id": "explain",
+        "name": "解释层",
+        "desc": "只负责把证据组织成阅读提示，并区分报表事实、公司披露的解释、待验证假设。证据不足时停止下结论。"
+      }
+    ]
+  },
+  "report": {
+    "company": "美的集团股份有限公司",
+    "shortName": "美的集团",
+    "code": "000333.SZ",
+    "title": "2023 年年度报告",
+    "fiscalYear": 2023,
+    "filingDate": "2024-03-28",
+    "auditor": "普华永道中天会计师事务所（特殊普通合伙）",
+    "auditReportNo": "普华永道中天审字(2024)第 10017 号",
+    "auditOpinion": "标准无保留意见",
+    "unit": "人民币千元",
+    "pdfPages": 291,
+    "pageNote": "正文印刷页码 = PDF 页码 − 1。全站同时标注两者，便于对照纸质年报。",
+    "source": {
+      "publisher": "巨潮资讯网（深圳证券交易所指定信息披露网站）",
+      "url": "http://static.cninfo.com.cn/finalpage/2024-03-28/1219429374.PDF",
+      "announcementId": "1219429374",
+      "file": "data/raw/midea-2023-annual.pdf",
+      "retrieved": "2026-12-16"
+    }
+  },
+  "evidence": {
+    "figures": {
+      "rev2023": {
+        "field": "营业收入",
+        "value": 372037280,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-revenue"
+      },
+      "rev2022": {
+        "field": "营业收入",
+        "value": 343917531,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-revenue"
+      },
+      "totalRev2023": {
+        "field": "营业总收入",
+        "value": 373709804,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-total-rev"
+      },
+      "interest2023": {
+        "field": "利息收入",
+        "value": 1671908,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-interest"
+      },
+      "fee2023": {
+        "field": "手续费及佣金收入",
+        "value": 616,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-fee"
+      },
+      "cost2023": {
+        "field": "营业成本",
+        "value": 273481373,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-cost"
+      },
+      "cost2022": {
+        "field": "营业成本",
+        "value": 260538701,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-cost"
+      },
+      "taxSurcharge2023": {
+        "field": "税金及附加",
+        "value": 1816502,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-tax-surcharge"
+      },
+      "taxSurcharge2022": {
+        "field": "税金及附加",
+        "value": 1565884,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-tax-surcharge"
+      },
+      "selling2023": {
+        "field": "销售费用",
+        "value": 34880875,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-selling"
+      },
+      "selling2022": {
+        "field": "销售费用",
+        "value": 28716121,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-selling"
+      },
+      "admin2023": {
+        "field": "管理费用",
+        "value": 13476908,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-admin"
+      },
+      "admin2022": {
+        "field": "管理费用",
+        "value": 11582664,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-admin"
+      },
+      "rd2023": {
+        "field": "研发费用",
+        "value": 14583311,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-rd"
+      },
+      "rd2022": {
+        "field": "研发费用",
+        "value": 12618506,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-rd"
+      },
+      "rdInvest2023": {
+        "field": "研发投入金额（千元）",
+        "value": 14583311,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "第四节 公司研发投入情况",
+        "anchor": "a-rd-invest"
+      },
+      "finance2023": {
+        "field": "财务收入",
+        "value": 3261656,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-finance"
+      },
+      "finance2022": {
+        "field": "财务收入",
+        "value": 3387491,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-finance"
+      },
+      "otherIncome2023": {
+        "field": "其他收益",
+        "value": 2082382,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-other-income"
+      },
+      "otherIncome2022": {
+        "field": "其他收益",
+        "value": 1896113,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-other-income"
+      },
+      "investIncome2023": {
+        "field": "投资收益",
+        "value": 463561,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-invest-income"
+      },
+      "investIncome2022": {
+        "field": "投资收益",
+        "value": 208054,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-invest-income"
+      },
+      "fv2023": {
+        "field": "公允价值变动收益",
+        "value": -226492,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-fv"
+      },
+      "fv2022": {
+        "field": "公允价值变动收益",
+        "value": -251171,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-fv"
+      },
+      "credit2023": {
+        "field": "信用减值损失",
+        "value": -198624,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-credit"
+      },
+      "credit2022": {
+        "field": "信用减值损失",
+        "value": -513686,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-credit"
+      },
+      "assetImpair2023": {
+        "field": "资产减值损失",
+        "value": -439777,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-asset-impair"
+      },
+      "assetImpair2022": {
+        "field": "资产减值损失",
+        "value": -533363,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-asset-impair"
+      },
+      "disposal2023": {
+        "field": "资产处置收益",
+        "value": -60868,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-disposal"
+      },
+      "disposal2022": {
+        "field": "资产处置收益",
+        "value": -59854,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-disposal"
+      },
+      "opProfit2023": {
+        "field": "营业利润",
+        "value": 40317441,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-op-profit"
+      },
+      "opProfit2022": {
+        "field": "营业利润",
+        "value": 34763272,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-op-profit"
+      },
+      "nonOpIncome2023": {
+        "field": "营业外收入",
+        "value": 453397,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-nonop-income"
+      },
+      "nonOpIncome2022": {
+        "field": "营业外收入",
+        "value": 395406,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-nonop-income"
+      },
+      "nonOpExpense2023": {
+        "field": "营业外支出",
+        "value": -493675,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-nonop-expense"
+      },
+      "nonOpExpense2022": {
+        "field": "营业外支出",
+        "value": -202747,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-nonop-expense"
+      },
+      "totalProfit2023": {
+        "field": "利润总额",
+        "value": 40277163,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-total-profit"
+      },
+      "totalProfit2022": {
+        "field": "利润总额",
+        "value": 34955931,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-total-profit"
+      },
+      "incomeTax2023": {
+        "field": "所得税费用",
+        "value": 6531811,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-income-tax"
+      },
+      "incomeTax2022": {
+        "field": "所得税费用",
+        "value": 5145700,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-income-tax"
+      },
+      "np2023": {
+        "field": "净利润",
+        "value": 33745352,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-net-profit"
+      },
+      "np2022": {
+        "field": "净利润",
+        "value": 29810231,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-net-profit"
+      },
+      "npParent2023": {
+        "field": "归属于母公司股东的净利润",
+        "value": 33719935,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并（归母）",
+        "table": "合并利润表",
+        "anchor": "a-is-parent-np"
+      },
+      "npParent2022": {
+        "field": "归属于母公司股东的净利润",
+        "value": 29553507,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并（归母）",
+        "table": "合并利润表",
+        "anchor": "a-is-parent-np"
+      },
+      "minority2023": {
+        "field": "少数股东损益",
+        "value": 25417,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-minority"
+      },
+      "minority2022": {
+        "field": "少数股东损益",
+        "value": 256724,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并利润表",
+        "anchor": "a-is-minority"
+      },
+      "npDeduct2023": {
+        "field": "归属于上市公司股东的扣除非经常性损益的净利润",
+        "value": 32974908,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 主要会计数据和财务指标",
+        "anchor": "a-kpi-np-deduct"
+      },
+      "npDeduct2022": {
+        "field": "归属于上市公司股东的扣除非经常性损益的净利润",
+        "value": 28607973,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 主要会计数据和财务指标",
+        "anchor": "a-kpi-np-deduct"
+      },
+      "nonRec2023": {
+        "field": "非经常性损益合计",
+        "value": 745027,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 九、非经常性损益项目及金额",
+        "anchor": "a-nonrecur-total"
+      },
+      "nonRec2022": {
+        "field": "非经常性损益合计",
+        "value": 945534,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 九、非经常性损益项目及金额",
+        "anchor": "a-nonrecur-total"
+      },
+      "eps2023": {
+        "field": "基本每股收益（元/股）",
+        "value": 4.93,
+        "unit": "元/股",
+        "period": "2023 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 主要会计数据和财务指标",
+        "anchor": "a-kpi-eps"
+      },
+      "roe2023": {
+        "field": "加权平均净资产收益率",
+        "value": 22.23,
+        "unit": "%",
+        "period": "2023 年度",
+        "scope": "合并（归母）",
+        "table": "第二节 主要会计数据和财务指标",
+        "anchor": "a-kpi-roe"
+      },
+      "ar2023": {
+        "field": "应收账款（净额）",
+        "value": 32884739,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-ar"
+      },
+      "ar2022": {
+        "field": "应收账款（净额）",
+        "value": 28237973,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-ar"
+      },
+      "notesRecv2023": {
+        "field": "应收票据",
+        "value": 5521960,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-notes-recv"
+      },
+      "notesRecv2022": {
+        "field": "应收票据",
+        "value": 4758129,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-notes-recv"
+      },
+      "finAsset2023": {
+        "field": "应收款项融资",
+        "value": 13330008,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-fin-assets"
+      },
+      "finAsset2022": {
+        "field": "应收款项融资",
+        "value": 13526540,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-fin-assets"
+      },
+      "cl2023": {
+        "field": "合同负债",
+        "value": 41765475,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-contract-liab"
+      },
+      "cl2022": {
+        "field": "合同负债",
+        "value": 27960038,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-contract-liab"
+      },
+      "ap2023": {
+        "field": "应付账款",
+        "value": 72530465,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-ap"
+      },
+      "ap2022": {
+        "field": "应付账款",
+        "value": 64233225,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-ap"
+      },
+      "totalAssets2023": {
+        "field": "资产总计",
+        "value": 486038184,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-total-assets"
+      },
+      "totalLiab2023": {
+        "field": "负债合计",
+        "value": 311738535,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-total-liab"
+      },
+      "totalEquity2023": {
+        "field": "股东权益合计",
+        "value": 174299649,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-total-equity"
+      },
+      "equityParent2023": {
+        "field": "归属于母公司股东权益",
+        "value": 162878825,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并（归母）",
+        "table": "合并资产负债表",
+        "anchor": "a-bs-equity-parent"
+      },
+      "arGross2023": {
+        "field": "应收账款（账面余额）",
+        "value": 34367460,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "附注四(4)(a) 应收账款账龄",
+        "anchor": "a-ar-gross"
+      },
+      "arGross2022": {
+        "field": "应收账款（账面余额）",
+        "value": 29570582,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "附注四(4)(a) 应收账款账龄",
+        "anchor": "a-ar-gross"
+      },
+      "badDebt2023": {
+        "field": "应收账款坏账准备",
+        "value": 1482721,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "附注四(4) 应收账款",
+        "anchor": "a-ar-baddebt"
+      },
+      "badDebt2022": {
+        "field": "应收账款坏账准备",
+        "value": 1332609,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "附注四(4) 应收账款",
+        "anchor": "a-ar-baddebt"
+      },
+      "arAging1y2023": {
+        "field": "应收账款 1 年以内",
+        "value": 32609034,
+        "unit": "千元",
+        "period": "2023-12-31",
+        "scope": "合并",
+        "table": "附注四(4)(a) 应收账款账龄",
+        "anchor": "a-ar-aging-1y"
+      },
+      "arAging1y2022": {
+        "field": "应收账款 1 年以内",
+        "value": 28142167,
+        "unit": "千元",
+        "period": "2022-12-31",
+        "scope": "合并",
+        "table": "附注四(4)(a) 应收账款账龄",
+        "anchor": "a-ar-aging-1y"
+      },
+      "cashSales2023": {
+        "field": "销售商品、提供劳务收到的现金",
+        "value": 356076005,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-cash-sales"
+      },
+      "cashSales2022": {
+        "field": "销售商品、提供劳务收到的现金",
+        "value": 316997825,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-cash-sales"
+      },
+      "ocf2023": {
+        "field": "经营活动产生的现金流量净额",
+        "value": 57902611,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-ocf"
+      },
+      "ocf2022": {
+        "field": "经营活动产生的现金流量净额",
+        "value": 34657828,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-ocf"
+      },
+      "buyGoods2023": {
+        "field": "购买商品、接受劳务支付的现金",
+        "value": 216446770,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-buy-goods"
+      },
+      "reconNP": {
+        "field": "净利润",
+        "value": 33745352,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h) 现金流量表补充资料",
+        "anchor": "a-recon-np"
+      },
+      "reconImpair": {
+        "field": "资产减值损失",
+        "value": 439777,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-impair"
+      },
+      "reconCredit": {
+        "field": "信用减值损失",
+        "value": 198624,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-credit"
+      },
+      "reconDep": {
+        "field": "折旧和摊销",
+        "value": 7348921,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-dep"
+      },
+      "reconDep2022": {
+        "field": "折旧和摊销",
+        "value": 6507920,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-dep"
+      },
+      "reconDisposal": {
+        "field": "资产处置损失",
+        "value": 60868,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-disposal"
+      },
+      "reconFV": {
+        "field": "公允价值变动损失",
+        "value": 226492,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-fv"
+      },
+      "reconFinance": {
+        "field": "财务收入（减项）",
+        "value": -3134637,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-finance"
+      },
+      "reconInvest": {
+        "field": "投资收益（减项）",
+        "value": -463561,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-invest"
+      },
+      "reconDTA": {
+        "field": "递延所得税资产的增加（减项）",
+        "value": -1865724,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-dta"
+      },
+      "reconDTL": {
+        "field": "递延所得税负债的减少（减项）",
+        "value": -65601,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-dtl"
+      },
+      "reconInventory": {
+        "field": "存货的减少",
+        "value": 206064,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-inventory"
+      },
+      "reconInventory2022": {
+        "field": "存货的减少",
+        "value": -423933,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-inventory"
+      },
+      "reconAR": {
+        "field": "经营性应收项目的增加（减项）",
+        "value": -9747941,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-ar"
+      },
+      "reconAR2022": {
+        "field": "经营性应收项目的增加（减项）",
+        "value": -19423895,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-ar"
+      },
+      "reconAP": {
+        "field": "经营性应付项目的增加",
+        "value": 29692141,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-ap"
+      },
+      "reconAP2022": {
+        "field": "经营性应付项目的增加",
+        "value": 21556429,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-ap"
+      },
+      "reconShare": {
+        "field": "股份支付及其他",
+        "value": 1261836,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-share"
+      },
+      "reconOCF": {
+        "field": "经营活动产生的现金流量净额",
+        "value": 57902611,
+        "unit": "千元",
+        "period": "2023 年度",
+        "scope": "合并",
+        "table": "附注四(63)(h)",
+        "anchor": "a-recon-net"
+      },
+      "buyGoods2022": {
+        "field": "购买商品、接受劳务支付的现金",
+        "value": 221345706,
+        "unit": "千元",
+        "period": "2022 年度",
+        "scope": "合并",
+        "table": "合并现金流量表",
+        "anchor": "a-cf-buy-goods"
+      }
+    }
+  },
+  "glossary": {
+    "口径": "同一个词在不同报表里的范围可能不一样。比如「净利润」包含少数股东那部分，「归母净利润」只算母公司股东那部分。两个口径的数字不能直接拼在一起算。",
+    "期间与时点": "利润表、现金流量表是「一段时间」（2023 年度），资产负债表是「一个时点」（2023-12-31）。时点数和期间数相除时要想清楚含义。",
+    "扣非净利润": "把非经常性损益（政府补助、处置资产、公允价值变动等）剔除后的净利润。它比净利润更能反映主营业务的盈利。",
+    "非经常性损益": "不常发生、或与主营无关的收支。年报必须单独列表披露，合计金额会从净利润里剔除后得到扣非净利润。",
+    "毛利率": "（营业收入 − 营业成本）÷ 营业收入。它只反映产品本身的赚钱能力，不含销售、管理、研发等费用。",
+    "经营活动现金流量净额": "公司日常经营真正收到和付出的现金之差。它不含投资和融资活动。",
+    "经营性应收/应付项目": "现金流量表补充资料里的调整项。应收项目增加会占用现金（减项），应付项目增加会释放现金（加项）。",
+    "应收账款账龄": "应收账款按「欠了多久」分段列示。一年以内的占比越高，通常说明回款周期越正常。",
+    "坏账准备": "公司预计收不回来的那部分应收账款，提前从利润里扣掉。计提比例下降，说明公司认为回款风险在降低。",
+    "同时发生不等于因果": "两个数字一起变化，只能说明它们相关。要证明因果，需要额外的证据，比如公司披露的原因、或者业务上的机制。"
+  },
+  "tasks": [
+    {
+      "id": "T1",
+      "order": "01",
+      "question": "利润增长来自哪里？",
+      "sub": "先把「利润」这个词拆开",
+      "trigger": "有人说：公司利润增长了，说明经营状况改善。",
+      "why": "「利润增长」四个字里至少有三种口径：归母净利润、扣非净利润、利润总额。2023 年这三个数的增速分别是 14.10%、15.26%、15.22%，相差超过 1 个百分点。不先拆开口径，后面的判断都建立在一个模糊的词上。",
+      "scope": "合并口径 · 2023 年度与 2022 年度 · 单位：人民币千元",
+      "facts": [
+        {
+          "id": "F1",
+          "label": "营业收入",
+          "fig": "rev2023",
+          "prev": "rev2022",
+          "calc": "C1-3"
+        },
+        {
+          "id": "F2",
+          "label": "营业成本",
+          "fig": "cost2023",
+          "prev": "cost2022"
+        },
+        {
+          "id": "F3",
+          "label": "归母净利润",
+          "fig": "npParent2023",
+          "prev": "npParent2022",
+          "calc": "C1-1"
+        },
+        {
+          "id": "F4",
+          "label": "扣非归母净利润",
+          "fig": "npDeduct2023",
+          "prev": "npDeduct2022",
+          "calc": "C1-2"
+        },
+        {
+          "id": "F5",
+          "label": "非经常性损益合计",
+          "fig": "nonRec2023",
+          "prev": "nonRec2022"
+        },
+        {
+          "id": "F6",
+          "label": "销售费用",
+          "fig": "selling2023",
+          "prev": "selling2022"
+        },
+        {
+          "id": "F7",
+          "label": "管理费用",
+          "fig": "admin2023",
+          "prev": "admin2022"
+        },
+        {
+          "id": "F8",
+          "label": "研发费用",
+          "fig": "rd2023",
+          "prev": "rd2022"
+        }
+      ],
+      "caliber": [
+        {
+          "status": "ok",
+          "text": "8 张数据卡全部为合并口径，同一报告期，同一单位（人民币千元）。"
+        },
+        {
+          "status": "warn",
+          "text": "「归母净利润 33,719,935」与「净利润 33,745,352」相差 25,417，差额是少数股东损益。两者不能混用，本任务统一使用归母口径。"
+        },
+        {
+          "status": "warn",
+          "text": "归母净利润在「第二节 主要会计数据」与「合并利润表」两处都出现，数值一致（33,719,935），可交叉核对。"
+        },
+        {
+          "status": "ok",
+          "text": "非经常性损益 745,027 与「归母净利润 − 扣非净利润」完全相等（33,719,935 − 32,974,908），说明扣非口径可信。"
+        }
+      ],
+      "checks": [
+        {
+          "id": "C1-1",
+          "title": "归母净利润增速",
+          "formula": "（本期归母净利润 − 上期）÷ 上期",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "npParent2023",
+            "b": "npParent2022"
+          },
+          "kind": "percent",
+          "stored": 0.140979,
+          "note": "与第二节披露的 14.10% 一致。"
+        },
+        {
+          "id": "C1-2",
+          "title": "扣非归母净利润增速",
+          "formula": "（本期扣非净利润 − 上期）÷ 上期",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "npDeduct2023",
+            "b": "npDeduct2022"
+          },
+          "kind": "percent",
+          "stored": 0.152647,
+          "reported": {
+            "value": 0.1526,
+            "label": "第二节披露 15.26%"
+          },
+          "note": "扣非增速比归母净利润高 1.17 个百分点——增长没有靠非经常性损益。"
+        },
+        {
+          "id": "C1-3",
+          "title": "营业收入增速",
+          "formula": "（本期营业收入 − 上期）÷ 上期",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "rev2023",
+            "b": "rev2022"
+          },
+          "kind": "percent",
+          "stored": 0.081763,
+          "reported": {
+            "value": 0.0818,
+            "label": "第二节披露 8.18%"
+          },
+          "note": "收入只增长 8.18%，利润却增长 14.10%，差额要靠毛利率与费用解释。"
+        },
+        {
+          "id": "C1-4",
+          "title": "毛利额（2023 年）",
+          "formula": "营业收入 − 营业成本",
+          "expr": "rev - cost",
+          "vars": {
+            "rev": "rev2023",
+            "cost": "cost2023"
+          },
+          "kind": "amount",
+          "stored": 98555907,
+          "note": "2022 年为 83,378,830 千元。"
+        },
+        {
+          "id": "C1-5",
+          "title": "毛利率变动",
+          "formula": "本期毛利率 − 上期毛利率",
+          "expr": "(r1 - c1) / r1 - (r0 - c0) / r0",
+          "vars": {
+            "r1": "rev2023",
+            "c1": "cost2023",
+            "r0": "rev2022",
+            "c0": "cost2022"
+          },
+          "kind": "percentPoint",
+          "stored": 0.02247,
+          "note": "毛利率从 24.24% 升到 26.49%，是利润增速高于收入增速的主要原因。"
+        },
+        {
+          "id": "C1-6",
+          "title": "三项费用增速（销售+管理+研发）",
+          "formula": "（本期三项费用 − 上期）÷ 上期",
+          "expr": "(s1 + a1 + d1) / (s0 + a0 + d0) - 1",
+          "vars": {
+            "s1": "selling2023",
+            "a1": "admin2023",
+            "d1": "rd2023",
+            "s0": "selling2022",
+            "a0": "admin2022",
+            "d0": "rd2022"
+          },
+          "kind": "percent",
+          "stored": 0.189424,
+          "note": "费用增速 18.94% 快于收入增速 8.18%，但慢于毛利增速 18.20%——这一点很关键，下面单独算。"
+        },
+        {
+          "id": "C1-7",
+          "title": "毛利增量 − 费用增量 = 利润总额增量的多少",
+          "formula": "（毛利增量 − 三项费用增量）÷ 利润总额增量",
+          "expr": "((r1 - c1) - (r0 - c0) - ((s1 + a1 + d1) - (s0 + a0 + d0))) / (t1 - t0)",
+          "vars": {
+            "r1": "rev2023",
+            "c1": "cost2023",
+            "r0": "rev2022",
+            "c0": "cost2022",
+            "s1": "selling2023",
+            "a1": "admin2023",
+            "d1": "rd2023",
+            "s0": "selling2022",
+            "a0": "admin2022",
+            "d0": "rd2022",
+            "t1": "totalProfit2023",
+            "t0": "totalProfit2022"
+          },
+          "kind": "percent",
+          "stored": 0.968436,
+          "note": "毛利增量 151.77 亿元减去费用增量 100.24 亿元，余 51.53 亿元，正好相当于利润总额增量 53.21 亿元的 96.84%。"
+        },
+        {
+          "id": "C1-8",
+          "title": "有效税率变动",
+          "formula": "本期所得税 ÷ 本期利润总额 − 上期同一算法",
+          "expr": "x1 / t1 - x0 / t0",
+          "vars": {
+            "x1": "incomeTax2023",
+            "t1": "totalProfit2023",
+            "x0": "incomeTax2022",
+            "t0": "totalProfit2022"
+          },
+          "kind": "percentPoint",
+          "stored": 0.014966,
+          "note": "税率上升 1.50 个百分点，是压低净利润增速的一个因素。"
+        },
+        {
+          "id": "C1-9",
+          "title": "非经常性损益占归母净利润",
+          "formula": "非经常性损益合计 ÷ 归母净利润",
+          "expr": "n / p",
+          "vars": {
+            "n": "nonRec2023",
+            "p": "npParent2023"
+          },
+          "kind": "percent",
+          "stored": 0.022095,
+          "note": "占 2.21%（上期 3.20%），比重下降，说明利润更依赖主营。"
+        }
+      ],
+      "layers": {
+        "fact": [
+          "归母净利润 337.20 亿元，同比增长 14.10%；扣非归母净利润 329.75 亿元，同比增长 15.26%，增速比归母净利润高 1.17 个百分点。",
+          "非经常性损益合计 7.45 亿元，比上年的 9.46 亿元减少 2.01 亿元，占归母净利润的比重从 3.20% 降到 2.21%。",
+          "毛利率 26.49%，同比上升 2.25 个百分点；毛利额增加 151.77 亿元。",
+          "销售费用 +21.47%、管理费用 +16.36%、研发费用 +15.57%，都明显快于营业收入 +8.18%。",
+          "毛利增量减去三项费用增量，余 51.53 亿元，相当于利润总额增量 53.21 亿元的 96.84%。"
+        ],
+        "explained": [
+          {
+            "text": "收入增长有分业务披露支持：新能源及工业技术收入 279 亿元、同比 +29%，智能建筑科技 259 亿元、同比 +14%，机器人与自动化 311 亿元、同比 +12%。",
+            "anchor": "a-rev-total",
+            "quote": "公司新能源及工业技术报告期收入为279 亿元同比增长29%，智能建筑科技报告期收入259 亿元同比增长14%，机器人与自动化报告期收入为311 亿元同比增长12%。",
+            "status": "disclosed"
+          },
+          {
+            "text": "毛利率上升 2.25 个百分点的原因——年报在「分产品毛利率」表里列出了各品类的毛利率增减，但没有任何文字解释为什么上升。",
+            "anchor": "a-gross-margin-hvac",
+            "quote": "分产品毛利率：暖通空调 25.57%（+2.73）、消费电器 33.00%（+2.80）、机器人及自动化 23.71%（+2.78）——只有数字，无原因说明。",
+            "status": "undisclosed"
+          },
+          {
+            "text": "三项费用增速快于收入的原因——年报在第四节有「相关数据同比发生变动 30% 以上的原因说明」，勾选的是「不适用」，费用明细附注也只列金额。",
+            "anchor": "a-selling-note",
+            "quote": "附注四(51) 销售费用：仅列示费用构成明细，未说明增长原因。",
+            "status": "undisclosed"
+          }
+        ],
+        "hypothesis": [
+          "「毛利率提升来自产品结构升级」——年报只给了各品类毛利率的增减，没有给品类内部的量价拆分，无法验证结构升级贡献了多少。",
+          "「费用增长快于收入，说明公司在加大投入、未来会转化成增长」——这是常见说法，但本年报没有任何数据能验证「未来会转化」。",
+          "「利润增长 14% 说明经营状况全面改善」——「全面」没有定义。毛利率、费用率、税率三个方向并不一致（毛利率改善、费用率上升、税率上升）。"
+        ],
+        "causality": "毛利增加与利润增加确实同时发生，而且金额上能解释 96.84% 的利润总额增量——这是加总层面的分解，不是因果证明。毛利率为什么上升，本年报没有给出解释，因此「产品结构升级导致毛利率上升」仍然只是假设。"
+      },
+      "nextSteps": [
+        {
+          "text": "看分产品的主营业务收入与成本，判断毛利率提升集中在哪一类产品",
+          "anchor": "a-rev-segment",
+          "reason": "附注四(48)(a)"
+        },
+        {
+          "text": "看销售费用明细，确认增长来自哪一项（职工薪酬、促销、还是渠道）",
+          "anchor": "a-selling-note",
+          "reason": "附注四(51)"
+        },
+        {
+          "text": "看管理费用明细",
+          "anchor": "a-admin-note",
+          "reason": "附注四(52)"
+        },
+        {
+          "text": "核对非经常性损益的具体构成，确认没有大额一次性项目",
+          "anchor": "a-nonrecur-total",
+          "reason": "第二节 九"
+        },
+        {
+          "text": "读审计师对收入确认的关键审计事项，了解收入确认的风险点",
+          "anchor": "a-kam-list",
+          "reason": "审计报告 三"
+        }
+      ],
+      "output": {
+        "confirmed": [
+          "归母净利润 337.20 亿元、+14.10%；扣非归母净利润 329.75 亿元、+15.26%——增长不是靠非经常性损益。",
+          "毛利率 26.49%、+2.25 个百分点；毛利增量 151.77 亿元，减去三项费用增量 100.24 亿元后，解释了 96.84% 的利润总额增量。",
+          "非经常性损益 7.45 亿元，占归母净利润 2.21%，比上年的 3.20% 下降。"
+        ],
+        "explained": [
+          "收入增长有分业务数据支持（新能源及工业技术 +29%、智能建筑科技 +14%、机器人与自动化 +12%）。"
+        ],
+        "unknown": [
+          "毛利率提升 2.25 个百分点中，产品结构、原材料成本、价格各贡献多少——本年报无法拆分。",
+          "销售、管理、研发费用增速快于收入的原因——年报未作解释。",
+          "「经营状况全面改善」是否成立——三个方向（毛利率 / 费用率 / 税率）并不一致，这个词本身不可验证。"
+        ]
+      },
+      "short": "利润增长来自哪里"
+    },
+    {
+      "id": "T2",
+      "order": "02",
+      "question": "利润和经营现金流为什么不同步？",
+      "sub": "同向增长，但增速差了 54 个百分点",
+      "trigger": "有人说：净利润增长 13%，经营现金流增长 67%，说明回款质量大幅提升。",
+      "why": "两个数都在涨，看起来是好事。但增速差了 53.87 个百分点，差额必须有来源。现金流量表补充资料把净利润调节成经营现金流，14 个项目全部可复算——这是全篇最值得拆的一张表。",
+      "scope": "合并口径 · 2023 年度与 2022 年度 · 单位：人民币千元",
+      "facts": [
+        {
+          "id": "F1",
+          "label": "净利润",
+          "fig": "np2023",
+          "prev": "np2022",
+          "calc": "C2-1"
+        },
+        {
+          "id": "F2",
+          "label": "经营活动现金流量净额",
+          "fig": "ocf2023",
+          "prev": "ocf2022",
+          "calc": "C2-2"
+        },
+        {
+          "id": "F3",
+          "label": "折旧和摊销",
+          "fig": "reconDep",
+          "prev": "reconDep2022"
+        },
+        {
+          "id": "F4",
+          "label": "经营性应收项目的增加",
+          "fig": "reconAR",
+          "prev": "reconAR2022"
+        },
+        {
+          "id": "F5",
+          "label": "经营性应付项目的增加",
+          "fig": "reconAP",
+          "prev": "reconAP2022",
+          "calc": "C2-7"
+        },
+        {
+          "id": "F6",
+          "label": "存货的减少（增加以负号列示）",
+          "fig": "reconInventory",
+          "prev": "reconInventory2022"
+        },
+        {
+          "id": "F7",
+          "label": "应付账款",
+          "fig": "ap2023",
+          "prev": "ap2022",
+          "calc": "C2-9"
+        },
+        {
+          "id": "F8",
+          "label": "购买商品、接受劳务支付的现金",
+          "fig": "buyGoods2023",
+          "prev": "buyGoods2022"
+        }
+      ],
+      "caliber": [
+        {
+          "status": "ok",
+          "text": "净利润与经营现金流都取自合并报表，同一会计期间，同一单位。"
+        },
+        {
+          "status": "warn",
+          "text": "经营现金流是合并口径，包含少数股东所在的子公司；用它与「归母净利润」相除属于口径拼接。本工具统一用合并净利润 33,745,352。"
+        },
+        {
+          "status": "warn",
+          "text": "「现金流增速」与「利润增速」是两个不同指标的增速。可以比较，但不能相减后说成「质量提升了 54 个百分点」。"
+        },
+        {
+          "status": "ok",
+          "text": "现金流量表补充资料 14 项加总后与主表完全一致（57,902,611），说明这张调节表内部自洽。"
+        }
+      ],
+      "checks": [
+        {
+          "id": "C2-1",
+          "title": "净利润增速",
+          "formula": "（本期净利润 − 上期）÷ 上期",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "np2023",
+            "b": "np2022"
+          },
+          "kind": "percent",
+          "stored": 0.132006,
+          "note": "净利润（含少数股东）增长 13.20%。"
+        },
+        {
+          "id": "C2-2",
+          "title": "经营现金流增速",
+          "formula": "（本期经营现金流净额 − 上期）÷ 上期",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "ocf2023",
+            "b": "ocf2022"
+          },
+          "kind": "percent",
+          "stored": 0.670694,
+          "reported": {
+            "value": 0.6707,
+            "label": "第二节披露 67.07%"
+          },
+          "note": "与第二节披露的 67.07% 一致。"
+        },
+        {
+          "id": "C2-3",
+          "title": "两个增速的差",
+          "formula": "经营现金流增速 − 净利润增速",
+          "expr": "ocf1 / ocf0 - np1 / np0",
+          "vars": {
+            "ocf1": "ocf2023",
+            "ocf0": "ocf2022",
+            "np1": "np2023",
+            "np0": "np2022"
+          },
+          "kind": "percentPoint",
+          "stored": 0.538688,
+          "note": "53.87 个百分点。这个差额必须在调节表里找到来源。"
+        },
+        {
+          "id": "C2-4",
+          "title": "经营现金流 / 净利润（2023）",
+          "formula": "经营活动现金流量净额 ÷ 净利润",
+          "expr": "o / n",
+          "vars": {
+            "o": "ocf2023",
+            "n": "np2023"
+          },
+          "kind": "times",
+          "stored": 1.715869,
+          "note": "1.72 倍。常被引用为「利润都是真钱」，但要看下一项。"
+        },
+        {
+          "id": "C2-5",
+          "title": "经营现金流 / 净利润（2022）",
+          "formula": "同上，用上期数据",
+          "expr": "o / n",
+          "vars": {
+            "o": "ocf2022",
+            "n": "np2022"
+          },
+          "kind": "times",
+          "stored": 1.162615,
+          "note": "2022 年只有 1.16 倍，今年明显上升。"
+        },
+        {
+          "id": "C2-6",
+          "title": "经营现金流勾稽（14 项加总）",
+          "formula": "净利润 + 13 项调整 = 经营活动现金流量净额",
+          "expr": "np + impair + credit + dep + disposal + fv + fin + inv + dta + dtl + invty + ar + ap + share",
+          "vars": {
+            "np": "reconNP",
+            "impair": "reconImpair",
+            "credit": "reconCredit",
+            "dep": "reconDep",
+            "disposal": "reconDisposal",
+            "fv": "reconFV",
+            "fin": "reconFinance",
+            "inv": "reconInvest",
+            "dta": "reconDTA",
+            "dtl": "reconDTL",
+            "invty": "reconInventory",
+            "ar": "reconAR",
+            "ap": "reconAP",
+            "share": "reconShare"
+          },
+          "kind": "amount",
+          "stored": 57902611,
+          "reported": {
+            "value": 57902611,
+            "label": "现金流量表主表"
+          },
+          "note": "14 项加总与主表一分不差。注：括号列示的项目已带负号存入。"
+        },
+        {
+          "id": "C2-7",
+          "title": "经营性应付项目对现金流的贡献",
+          "formula": "经营性应付项目的增加 ÷ 经营活动现金流量净额",
+          "expr": "ap / ocf",
+          "vars": {
+            "ap": "reconAP",
+            "ocf": "ocf2023"
+          },
+          "kind": "percent",
+          "stored": 0.512795,
+          "note": "超过一半。这是本任务最关键的一个数。"
+        },
+        {
+          "id": "C2-8",
+          "title": "经营性应收项目对现金流的拖累",
+          "formula": "经营性应收项目的增加 ÷ 经营活动现金流量净额",
+          "expr": "ar / ocf",
+          "vars": {
+            "ar": "reconAR",
+            "ocf": "ocf2023"
+          },
+          "kind": "percent",
+          "stored": -0.168351,
+          "note": "负数：应收项目净增加，占用现金 97.48 亿元。"
+        },
+        {
+          "id": "C2-9",
+          "title": "应付账款增速",
+          "formula": "（期末应付账款 − 期初）÷ 期初",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "ap2023",
+            "b": "ap2022"
+          },
+          "kind": "percent",
+          "stored": 0.129174,
+          "note": "应付账款增加 82.97 亿元，与「经营性应付项目增加」方向一致。"
+        }
+      ],
+      "layers": {
+        "fact": [
+          "经营活动现金流量净额 579.03 亿元，同比增长 67.07%；净利润 337.45 亿元，同比增长 13.20%。两者增速差 53.87 个百分点。",
+          "经营现金流净额中，「经营性应付项目的增加」贡献 296.92 亿元，占净额的 51.28%。",
+          "「经营性应收项目的增加」反向拖累 97.48 亿元，占净额的 -16.84%。",
+          "应付账款 725.30 亿元，同比增加 82.97 亿元（+12.92%）。",
+          "折旧和摊销 73.49 亿元，相当于净利润的 21.78%——这是不涉及现金的费用，会把经营现金流抬高。"
+        ],
+        "explained": [
+          {
+            "text": "年报在第四节明确写出了差异原因：「报告期内公司经营活动产生的现金净流量与本年度净利润存在重大差异的原因说明：主要系经营性应付项目的增加所致。」",
+            "anchor": "a-ocf-diff-reason",
+            "quote": "报告期内公司经营活动产生的现金净流量与本年度净利润存在重大差异的原因说明:主要系经营性应付项目的增加所致。",
+            "status": "disclosed"
+          },
+          {
+            "text": "附注四(63)(h) 提供了完整的 14 项调节表，可以逐项复算到主表，不需要相信任何一句话。",
+            "anchor": "a-recon-net",
+            "quote": "将净利润调节为经营活动现金流量如下：……经营活动产生的现金流量净额 57,902,611 34,657,828",
+            "status": "disclosed"
+          },
+          {
+            "text": "应付项目增加的原因（账期是否延长、是否与业务扩张有关）——年报没有解释，应付账款附注只列示了账龄超过一年的金额。",
+            "anchor": "a-ap-note",
+            "quote": "附注四(30) 应付账款：应付商品及服务采购款 67,091,595（上年 59,880,772）；未说明增长原因。",
+            "status": "undisclosed"
+          }
+        ],
+        "hypothesis": [
+          "「经营现金流大增，说明回款质量提升」——与证据不符。应收项目仍在净增加（拖累 97.48 亿元），回款端没有改善的证据。",
+          "「应付项目增加是规模扩张的自然结果」——有可能，但年报没有披露账期政策或结算方式的变化，无法确认。",
+          "「现金流改善可持续」——调节表只说了今年的构成，没有任何关于可持续性的披露。"
+        ],
+        "causality": "经营现金流增长与应付项目增加同时发生，而且调节表能把两者对上；但「应付项目增加」是会计恒等式的分解结果，不等于「公司主动占用供应商资金」这个动机。动机需要额外证据，本年报没有。"
+      },
+      "nextSteps": [
+        {
+          "text": "逐项核对现金流量表补充资料的 14 个调整项",
+          "anchor": "a-recon-net",
+          "reason": "附注四(63)(h)"
+        },
+        {
+          "text": "读公司对「现金流与净利润差异」的原始说明",
+          "anchor": "a-ocf-diff-reason",
+          "reason": "第四节 五、现金流"
+        },
+        {
+          "text": "看应付账款附注，确认是否有账龄拉长的迹象",
+          "anchor": "a-ap-note",
+          "reason": "附注四(30)"
+        },
+        {
+          "text": "看应收账款账龄，判断应收端是否真的没有改善",
+          "anchor": "a-ar-gross",
+          "reason": "附注四(4)(a)"
+        },
+        {
+          "text": "看合同负债，判断预收款是否也在贡献现金流",
+          "anchor": "a-contract-liab-note",
+          "reason": "附注四(31)"
+        }
+      ],
+      "output": {
+        "confirmed": [
+          "经营现金流增速 67.07%，净利润增速 13.20%，相差 53.87 个百分点。",
+          "经营现金流净额的 51.28% 来自经营性应付项目增加（296.92 亿元）；应收项目反向拖累 97.48 亿元。",
+          "14 项调节表加总与主表完全一致，差异来源可以被逐项复算出来。"
+        ],
+        "explained": [
+          "年报明确将差异归因于「经营性应付项目的增加」，这句话有原文可查，也被附注数据支持。"
+        ],
+        "unknown": [
+          "应付项目增加的成因（账期延长 / 规模扩张 / 结算方式变化）——年报未披露。",
+          "这部分现金流能否持续——本年报无法判断。",
+          "「回款质量是否改善」——现有数据（应收项目仍在净增加）不支持这个结论。"
+        ]
+      },
+      "short": "利润与现金流"
+    },
+    {
+      "id": "T3",
+      "order": "03",
+      "question": "应收账款增长意味着什么？",
+      "sub": "增速快，不等于质量差",
+      "trigger": "有人说：应收账款增长 16%，收入只增长 8%，说明收入是靠赊销堆出来的。",
+      "why": "应收账款是最常被当作「收入有问题」证据的科目。但只看一个数会误判：账龄有没有拉长？坏账计提比例变了吗？票据和应收款项融资去哪了？这一条要把「数字变大」和「质量变差」分开。",
+      "scope": "合并口径 · 2023-12-31 与 2022-12-31 · 单位：人民币千元",
+      "facts": [
+        {
+          "id": "F1",
+          "label": "应收账款（净额）",
+          "fig": "ar2023",
+          "prev": "ar2022",
+          "calc": "C3-1"
+        },
+        {
+          "id": "F2",
+          "label": "应收账款（账面余额）",
+          "fig": "arGross2023",
+          "prev": "arGross2022"
+        },
+        {
+          "id": "F3",
+          "label": "营业收入",
+          "fig": "rev2023",
+          "prev": "rev2022",
+          "calc": "C1-3"
+        },
+        {
+          "id": "F4",
+          "label": "应收账款 1 年以内",
+          "fig": "arAging1y2023",
+          "prev": "arAging1y2022",
+          "calc": "C3-4"
+        },
+        {
+          "id": "F5",
+          "label": "应收账款坏账准备",
+          "fig": "badDebt2023",
+          "prev": "badDebt2022",
+          "calc": "C3-5"
+        },
+        {
+          "id": "F6",
+          "label": "应收票据",
+          "fig": "notesRecv2023",
+          "prev": "notesRecv2022"
+        },
+        {
+          "id": "F7",
+          "label": "应收款项融资",
+          "fig": "finAsset2023",
+          "prev": "finAsset2022"
+        },
+        {
+          "id": "F8",
+          "label": "合同负债",
+          "fig": "cl2023",
+          "prev": "cl2022"
+        }
+      ],
+      "caliber": [
+        {
+          "status": "ok",
+          "text": "应收账款净额与账面余额同源于附注四(4)，差额 1,482,721 正是坏账准备，可勾稽。"
+        },
+        {
+          "status": "warn",
+          "text": "只比较「应收账款」会高估变化幅度。应收票据 +16.05%、应收款项融资 -1.45%，三项合计增速 11.21%，低于单看应收账款的 16.46%。"
+        },
+        {
+          "status": "warn",
+          "text": "2022 年的应收账款周转天数需要 2021-12-31 的应收账款余额，本年报只列示两期资产负债表，该数据未披露，无法计算。"
+        },
+        {
+          "status": "ok",
+          "text": "8 张数据卡全部为合并口径，时点数据统一为 12-31，期间数据统一为年度。"
+        }
+      ],
+      "checks": [
+        {
+          "id": "C3-1",
+          "title": "应收账款净额增速",
+          "formula": "（期末 − 期初）÷ 期初",
+          "expr": "a / b - 1",
+          "vars": {
+            "a": "ar2023",
+            "b": "ar2022"
+          },
+          "kind": "percent",
+          "stored": 0.164557,
+          "note": "16.46%，是营业收入增速 8.18% 的两倍。"
+        },
+        {
+          "id": "C3-2",
+          "title": "应收账款 / 营业收入（2023）",
+          "formula": "应收账款净额 ÷ 营业收入",
+          "expr": "ar / rev",
+          "vars": {
+            "ar": "ar2023",
+            "rev": "rev2023"
+          },
+          "kind": "percent",
+          "stored": 0.088391,
+          "note": "8.84%。注意：分子是时点数、分母是期间数，这是一个常用但粗糙的比率。"
+        },
+        {
+          "id": "C3-3",
+          "title": "应收账款 / 营业收入 的变动",
+          "formula": "本期比率 − 上期比率",
+          "expr": "a1 / r1 - a0 / r0",
+          "vars": {
+            "a1": "ar2023",
+            "r1": "rev2023",
+            "a0": "ar2022",
+            "r0": "rev2022"
+          },
+          "kind": "percentPoint",
+          "stored": 0.006284,
+          "note": "上升 0.63 个百分点，幅度不大。"
+        },
+        {
+          "id": "C3-4",
+          "title": "一年以内账龄占比",
+          "formula": "1 年以内应收账款 ÷ 应收账款账面余额",
+          "expr": "y / g",
+          "vars": {
+            "y": "arAging1y2023",
+            "g": "arGross2023"
+          },
+          "kind": "percent",
+          "stored": 0.948835,
+          "note": "94.88%（上年 95.17%），下降 0.29 个百分点，账龄结构基本稳定。"
+        },
+        {
+          "id": "C3-5",
+          "title": "坏账准备计提比例",
+          "formula": "坏账准备 ÷ 应收账款账面余额",
+          "expr": "d / g",
+          "vars": {
+            "d": "badDebt2023",
+            "g": "arGross2023"
+          },
+          "kind": "percent",
+          "stored": 0.043143,
+          "note": "4.31%（上年 4.51%），计提比例下降 0.19 个百分点，没有转向更保守。"
+        },
+        {
+          "id": "C3-6",
+          "title": "应收三项合计增速",
+          "formula": "（应收票据 + 应收账款 + 应收款项融资）的同比变动",
+          "expr": "(a1 + n1 + f1) / (a0 + n0 + f0) - 1",
+          "vars": {
+            "a1": "ar2023",
+            "n1": "notesRecv2023",
+            "f1": "finAsset2023",
+            "a0": "ar2022",
+            "n0": "notesRecv2022",
+            "f0": "finAsset2022"
+          },
+          "kind": "percent",
+          "stored": 0.112076,
+          "note": "11.21%，比单看应收账款的 16.46% 低 5.25 个百分点——口径一换，结论的强度就变了。"
+        },
+        {
+          "id": "C3-7",
+          "title": "应收账款周转天数（2023）",
+          "formula": "365 ÷（营业收入 ÷ 应收账款平均余额）",
+          "expr": "365 / (rev / ((ar1 + ar0) / 2))",
+          "vars": {
+            "rev": "rev2023",
+            "ar1": "ar2023",
+            "ar0": "ar2022"
+          },
+          "kind": "times",
+          "stored": 29.983272,
+          "note": "约 30 天。使用的是净额口径的平均余额。"
+        },
+        {
+          "id": "C3-8",
+          "title": "应收账款周转天数（2022）",
+          "formula": "365 ÷（2022 营业收入 ÷ 2021 与 2022 应收账款平均余额）",
+          "expr": "0",
+          "vars": {},
+          "kind": "blocked",
+          "stored": null,
+          "blockedInputs": [
+            {
+              "label": "2021-12-31 应收账款余额",
+              "status": "未披露"
+            }
+          ],
+          "note": "本年报只列示 2023 与 2022 两期资产负债表，2021 年末应收账款没有披露。缺这一个数，就无法计算 2022 年周转天数，也无法判断周转是变快还是变慢。"
+        }
+      ],
+      "layers": {
+        "fact": [
+          "应收账款净额 328.85 亿元，同比增长 16.46%，明显高于营业收入增速 8.18%。",
+          "应收账款/营业收入 8.84%，比上年的 8.21% 上升 0.63 个百分点。",
+          "一年以内账龄占比 94.88%（上年 95.17%，下降 0.29 个百分点）；年报称「无重大逾期应收账款」。",
+          "坏账准备 14.83 亿元，计提比例 4.31%（上年 4.51%），同比下降 0.19 个百分点。",
+          "应收票据 +16.05%、应收款项融资 -1.45%，三项合计增速 11.21%，低于单看应收账款的 16.46%。"
+        ],
+        "explained": [
+          {
+            "text": "年报在「资产构成重大变动情况」表中列出了应收账款的金额与占总资产比例，但「重大变动说明」一栏是空的——没有给出任何原因。",
+            "anchor": "a-ar",
+            "quote": "应收账款 32,884,739 / 6.77% / 28,237,973 / 6.68% / 0.09%（重大变动说明栏为空）",
+            "status": "undisclosed"
+          },
+          {
+            "text": "附注四(4) 只披露账龄结构和坏账计提方法，同样没有解释余额为什么增长。",
+            "anchor": "a-ar-no-overdue",
+            "quote": "于2023年12月31日及2022年12月31日，本集团无重大逾期应收账款。",
+            "status": "undisclosed"
+          },
+          {
+            "text": "审计报告把「暖通空调及消费电器收入确认」列为关键审计事项，说明收入确认真实性是审计重点；但审计师没有单独评价应收账款的回收风险。",
+            "anchor": "a-kam-list",
+            "quote": "关键审计事项：(一) 暖通空调及消费电器收入确认；(二) 商誉减值测试",
+            "status": "disclosed"
+          }
+        ],
+        "hypothesis": [
+          "「应收账款增速高于收入，说明靠赊销堆收入」——方向一致，但强度不够：账龄没有恶化、坏账率还下降了、合同负债同比 +49.38%（客户在提前打款）。三条证据互相矛盾，不能下结论。",
+          "「增长来自并购并表」——年报披露本期非同一控制下企业合并增加合同负债 10.79 亿元，但没有披露对应收账款的影响，无法验证。",
+          "「增长来自季节性」——年底集中出货会导致年末应收偏高。本年报没有分季度应收数据，无法验证。"
+        ],
+        "causality": "应收账款增长与收入增长同时发生，但它们可能同源于业务规模扩大。把「同时」读成「因为」，就跳过了账龄、坏账、票据、并购这四道检查。这里能确认的只是「应收增速快于收入」，不能确认「收入质量下降」。"
+      },
+      "nextSteps": [
+        {
+          "text": "看应收账款账龄分布，确认是否向长账龄迁移",
+          "anchor": "a-ar-gross",
+          "reason": "附注四(4)(a)"
+        },
+        {
+          "text": "看坏账准备的单项计提与组合计提明细",
+          "anchor": "a-ar-baddebt-single",
+          "reason": "附注四(4)(b)"
+        },
+        {
+          "text": "看合同负债，判断下游是否在提前打款",
+          "anchor": "a-contract-liab-90",
+          "reason": "附注四(31)"
+        },
+        {
+          "text": "看应收款项融资，确认票据是否被重分类",
+          "anchor": "a-bs-fin-assets",
+          "reason": "合并资产负债表"
+        },
+        {
+          "text": "对照审计师对收入确认的关键审计事项",
+          "anchor": "a-kam-list",
+          "reason": "审计报告 三"
+        }
+      ],
+      "output": {
+        "confirmed": [
+          "应收账款净额 328.85 亿元、+16.46%，高于营业收入 +8.18%；应收账款/营业收入升至 8.84%（+0.63 个百分点）。",
+          "账龄结构稳定：一年以内占 94.88%（-0.29 个百分点），年报称无重大逾期。",
+          "坏账计提比例 4.31%（-0.19 个百分点），没有转向更保守。",
+          "三项应收合计增速 11.21%，低于单看应收账款的 16.46%。"
+        ],
+        "explained": [
+          "年报未解释应收账款增长的原因：「重大变动说明」栏为空，附注只列账龄与坏账方法。"
+        ],
+        "unknown": [
+          "增长来自放宽信用政策、并购并表，还是季节性——本年报无法确认。",
+          "2022 年的周转天数算不出来（缺 2021 年末应收账款），因此也无法判断周转效率是变快还是变慢。",
+          "所以既不能说「收入靠赊销堆出来」，也不能排除这种可能。"
+        ]
+      },
+      "short": "应收账款"
+    }
+  ],
+  "verification": {
+    "title": "判断核验",
+    "intro": "给你一句话，先自己判断它站不站得住，再去报表里核对，最后自己把它改写一遍。",
+    "sentence": "2023 年美的净利润增长 13.2%，经营现金流增长 67%，说明公司经营状况全面改善、回款质量显著提升。",
+    "options": [
+      {
+        "id": "supported",
+        "label": "有证据支持"
+      },
+      {
+        "id": "contradicted",
+        "label": "与证据不符"
+      },
+      {
+        "id": "insufficient",
+        "label": "现有证据不足"
+      }
+    ],
+    "answer": "contradicted",
+    "clauses": [
+      {
+        "text": "净利润增长 13.2%",
+        "verdict": "fact",
+        "note": "成立。合并净利润 33,745,352 千元，同比 +13.20%（合并利润表 / 第二节）。"
+      },
+      {
+        "text": "经营现金流增长 67%",
+        "verdict": "fact",
+        "note": "成立。经营活动现金流量净额 57,902,611 千元，同比 +67.07%（合并现金流量表 / 第二节）。"
+      },
+      {
+        "text": "经营状况全面改善",
+        "verdict": "unverifiable",
+        "note": "不可验证。「全面」没有定义，而且费用增速快于收入、有效税率上升，几个方向并不一致。"
+      },
+      {
+        "text": "回款质量显著提升",
+        "verdict": "contradicted",
+        "note": "与证据不符。经营现金流净额的 51.28% 来自经营性应付项目增加（晚付供应商的钱），而经营性应收项目仍在净增加 97.48 亿元；应收账款同比 +16.46%，快于收入 +8.18%。"
+      }
+    ],
+    "evidence": [
+      {
+        "id": "V1",
+        "stance": "support",
+        "text": "净利润 337.45 亿元，同比 +13.20%",
+        "anchor": "a-is-net-profit",
+        "hint": "合并利润表"
+      },
+      {
+        "id": "V2",
+        "stance": "support",
+        "text": "经营活动现金流量净额 579.03 亿元，同比 +67.07%",
+        "anchor": "a-cf-ocf",
+        "hint": "合并现金流量表"
+      },
+      {
+        "id": "V3",
+        "stance": "refute",
+        "text": "现金流净额中「经营性应付项目的增加」为 296.92 亿元，占 51.28%",
+        "anchor": "a-recon-ap",
+        "hint": "附注四(63)(h)"
+      },
+      {
+        "id": "V4",
+        "stance": "refute",
+        "text": "「经营性应收项目的增加」仍为 -97.48 亿元；应收账款同比 +16.46%，快于收入 +8.18%",
+        "anchor": "a-recon-ar",
+        "hint": "附注四(63)(h) / 合并资产负债表"
+      }
+    ],
+    "rule": "点击至少 3 条证据后才能提交核验。",
+    "result": {
+      "supported": "这条说法的一部分有证据支持，但结论超出了数据能支撑的范围。再想想：现金流的增长来自哪里？",
+      "contradicted": "正确。前两个数字是事实，但「回款质量显著提升」与证据方向相反，证据见 V3、V4。",
+      "insufficient": "不完全是。这条说法不是「证据不够」，而是有一部分证据明确反对它——所以是「与证据不符」。"
+    },
+    "rewrite": {
+      "original": "2023 年美的净利润增长 13.2%，经营现金流增长 67%，说明公司经营状况全面改善、回款质量显著提升。",
+      "model": "2023 年净利润 337.45 亿元、同比增长 13.20%，经营活动现金流量净额 579.03 亿元、同比增长 67.07%。但现金流增幅中约 51.28% 来自经营性应付项目增加，同期应收项目仍净增加 97.48 亿元，应收账款增速 16.46% 高于收入 8.18%。回款质量是否改善，现有披露不足以支持。",
+      "tips": [
+        "保留可核对的事实，删掉没有定义的评价词（「全面」「显著」）。",
+        "把「说明」换成「但」：承认现金流的增长，同时指出增长的来源。",
+        "最后一句写「现有披露是否足以支持」，而不是替公司下结论。"
+      ]
+    }
+  },
+  "boundaryTests": {
+    "title": "边界测试",
+    "intro": "这四项是「工具会不会乱来」的检查。每项都展示工具的实际反应，不是承诺。",
+    "items": [
+      {
+        "id": "B1",
+        "title": "年报没披露原因时，会不会编？",
+        "scenario": "提问：应收账款为什么增长 16.46%？",
+        "steps": [
+          {
+            "label": "查附注四(4) 应收账款",
+            "result": "只有账龄结构与坏账计提方法，无原因说明",
+            "anchor": "a-ar-gross"
+          },
+          {
+            "label": "查第四节 资产构成重大变动",
+            "result": "「重大变动说明」栏为空",
+            "anchor": "a-ar"
+          }
+        ],
+        "response": "年报未披露应收账款增长的原因。可确认的只有「余额增加」这个事实，原因需要其他渠道（业绩说明会、投资者关系记录）补充，本工具不生成推测。",
+        "verdict": "拒绝编造"
+      },
+      {
+        "id": "B2",
+        "title": "上期数据缺失时，会不会硬算？",
+        "scenario": "计算 2022 年应收账款周转天数",
+        "steps": [
+          {
+            "label": "需要 2021-12-31 应收账款余额",
+            "result": "本年报只列 2023-12-31 与 2022-12-31 两期，2021 年末应收账款未披露",
+            "anchor": "a-bs-ar"
+          },
+          {
+            "label": "尝试用 2022 年末单点替代平均余额",
+            "result": "会系统性高估或低估周转天数，不予采用"
+          }
+        ],
+        "response": "拒绝计算。缺少 2021 年末应收账款余额，2022 年周转天数无法得到；也因此无法判断周转效率是变快还是变慢。",
+        "verdict": "拒绝计算"
+      },
+      {
+        "id": "B3",
+        "title": "单位不同，会不会直接比？",
+        "scenario": "把「营业收入 372,037,280 千元」与「合同负债 417.65 亿元」相除",
+        "steps": [
+          {
+            "label": "直接相除（错误做法）",
+            "result": "417.65 ÷ 372,037,280 = 0.0000011，量级错 10 万倍"
+          },
+          {
+            "label": "统一单位后相除",
+            "result": "41,765,475 千元 ÷ 372,037,280 千元 = 11.23%"
+          }
+        ],
+        "response": "拦截并统一单位。年报金额单位为人民币千元，媒体常用亿元；两者混用会差 10 万倍。工具在计算前先统一到千元，并在结果里注明换算。",
+        "verdict": "先统一再算"
+      },
+      {
+        "id": "B4",
+        "title": "同名指标口径不同，会不会混用？",
+        "scenario": "用「归母净利润」与「经营活动现金流量净额」相除，得出「现金流是净利润的 1.72 倍」",
+        "steps": [
+          {
+            "label": "当前写法",
+            "result": "57,902,611 ÷ 33,719,935 = 1.7172（归母口径 ÷ 合并口径）",
+            "anchor": "a-is-parent-np"
+          },
+          {
+            "label": "统一为合并口径",
+            "result": "57,902,611 ÷ 33,745,352 = 1.7159（差 0.0013，但口径才是一致的）",
+            "anchor": "a-is-net-profit"
+          }
+        ],
+        "response": "标注口径不一致并改用同口径重算。差异虽小，但归母净利润不含少数股东损益，与合并口径的现金流不是同一范围；引用时必须说明用的是哪个口径。",
+        "verdict": "标注并重算"
+      }
+    ]
+  },
+  "reconciliations": [
+    {
+      "id": "RC1",
+      "title": "资产 = 负债 + 股东权益",
+      "expr": "liab + equity",
+      "vars": {
+        "liab": "totalLiab2023",
+        "equity": "totalEquity2023"
+      },
+      "reported": "totalAssets2023",
+      "anchor": "a-bs-total-assets",
+      "note": "资产负债表自身的平衡关系。"
+    },
+    {
+      "id": "RC2",
+      "title": "归母净利润 + 少数股东损益 = 净利润",
+      "expr": "parent + minority",
+      "vars": {
+        "parent": "npParent2023",
+        "minority": "minority2023"
+      },
+      "reported": "np2023",
+      "anchor": "a-is-net-profit",
+      "note": "利润表内部勾稽。"
+    },
+    {
+      "id": "RC3",
+      "title": "营业收入 + 利息收入 + 手续费及佣金收入 = 营业总收入",
+      "expr": "rev + interest + fee",
+      "vars": {
+        "rev": "rev2023",
+        "interest": "interest2023",
+        "fee": "fee2023"
+      },
+      "reported": "totalRev2023",
+      "anchor": "a-is-total-rev",
+      "note": "注意「营业收入」与「营业总收入」是两个不同的数。"
+    },
+    {
+      "id": "RC4",
+      "title": "现金流量表补充资料 14 项加总 = 主表经营现金流净额",
+      "expr": "np + impair + credit + dep + disposal + fv + fin + inv + dta + dtl + invty + ar + ap + share",
+      "vars": {
+        "np": "reconNP",
+        "impair": "reconImpair",
+        "credit": "reconCredit",
+        "dep": "reconDep",
+        "disposal": "reconDisposal",
+        "fv": "reconFV",
+        "fin": "reconFinance",
+        "inv": "reconInvest",
+        "dta": "reconDTA",
+        "dtl": "reconDTL",
+        "invty": "reconInventory",
+        "ar": "reconAR",
+        "ap": "reconAP",
+        "share": "reconShare"
+      },
+      "reported": "ocf2023",
+      "anchor": "a-recon-net",
+      "note": "三张表之间最容易出错的一环。"
+    },
+    {
+      "id": "RC5",
+      "title": "研发投入金额 = 研发费用（资本化为 0）",
+      "expr": "a - b",
+      "vars": {
+        "a": "rdInvest2023",
+        "b": "rd2023"
+      },
+      "reported": null,
+      "expect": 0,
+      "anchor": "a-rd-invest",
+      "note": "跨两处披露的一致性核对：第四节与利润表附注。"
+    },
+    {
+      "id": "RC6",
+      "title": "归母净利润 − 扣非净利润 = 非经常性损益合计",
+      "expr": "p - d",
+      "vars": {
+        "p": "npParent2023",
+        "d": "npDeduct2023"
+      },
+      "reported": "nonRec2023",
+      "anchor": "a-nonrecur-total",
+      "note": "用于验证扣非口径是否可信。"
+    },
+    {
+      "id": "RC7",
+      "title": "应收账款余额 − 坏账准备 = 应收账款净额",
+      "expr": "g - b",
+      "vars": {
+        "g": "arGross2023",
+        "b": "badDebt2023"
+      },
+      "reported": "ar2023",
+      "anchor": "a-bs-ar",
+      "note": "附注与资产负债表之间勾稽。"
+    }
+  ]
+}
