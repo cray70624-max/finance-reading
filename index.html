@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>财报证据阅读器 · 上传解析 · 标准三表 · 判断工作台</title>
+<title>财报证据阅读器 · 看懂财报，更要查得回去</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d1d1f'/%3E%3Ctext x='16' y='22' font-size='15' text-anchor='middle' fill='%23ffffff' font-family='-apple-system,PingFang SC'%3E%E8%AF%81%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="assets/app.css">
 </head>
@@ -14,19 +14,20 @@
     <div class="brand-mark">证</div>
     <div class="brand-text">
       <div class="brand-name">财报证据阅读器</div>
-      <div class="brand-sub">上传解析 · 标准三表 · 判断工作台</div>
+      <div class="brand-sub">看懂财报，更要查得回去</div>
     </div>
   </div>
 
   <button class="rail-toggle" id="railToggle" aria-label="公司列表">☰</button>
   <div class="viewswitch" id="viewSwitch">
+    <button class="vs active" data-view="read">跟着证据读</button>
     <button class="vs" data-view="parse">解析台</button>
     <button class="vs" data-view="finance">财务数据分析</button>
   </div>
 
   <form class="claim-form" id="claimForm" autocomplete="off">
-    <input id="claimInput" type="search" placeholder="输入一个观点，找年报里的支持与反对证据" aria-label="观点检索">
-    <button class="claim-go" type="submit">查证据</button>
+    <input id="claimInput" type="search" placeholder="输入一句话，先拆命题再核验（如：营业收入没有增长）" aria-label="观点核验">
+    <button class="claim-go" type="submit">核验</button>
   </form>
 
   <div class="report-pill" id="reportPill"></div>
@@ -34,7 +35,7 @@
   <div class="topbar-actions">
     <button class="btn ghost" id="btnBoundary">边界测试</button>
     <button class="btn ghost" id="btnReconcile">勾稽校验<span class="badge-ok" id="reconBadge">—</span></button>
-    <button class="btn solid" id="btnExport">导出证据链</button>
+    <button class="btn solid" id="btnExport">导出证据卡</button>
   </div>
 </header>
 
@@ -94,7 +95,8 @@
     <span class="lg"><i class="sw fact"></i>报表事实</span>
     <span class="lg"><i class="sw calc"></i>可复算</span>
     <span class="lg"><i class="sw inference"></i>待验证假设</span>
-    <span class="lg"><i class="sw undisclosed"></i>未披露 / 未解析</span>
+    <span class="lg"><i class="sw undisclosed"></i>已确认未披露</span>
+    <span class="lg"><i class="sw parsegap"></i>原文可能有 · 系统未识别</span>
   </span>
   <span class="footnote-sep"></span>
   <span class="footnote-dot"></span>
@@ -117,7 +119,7 @@
       <div class="dropzone" id="dropzone">
         <div class="dz-icon">⇪</div>
         <div class="dz-t">把年报 PDF 拖到这里，或点击选择（支持一次多选）</div>
-        <div class="dz-s">支持批量上传 · 单份最大 500MB · 三表为图片页时自动 OCR · 自动定位合并三表 · 抽不出来的科目会标为「未识别」</div>
+        <div class="dz-s">支持批量上传 · 单份最大 500MB · 三表为图片页时自动 OCR（识别结果需人工复核）· 自动定位合并三表 · 抽不出来的科目会标为「未识别」</div>
         <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple hidden>
       </div>
       <div class="up-queue" id="upQueue" hidden></div>
@@ -167,6 +169,18 @@
     </div>
     <div class="critique-intro" id="claimIntro"></div>
     <div id="claimBody"></div>
+  </div>
+</div>
+
+<!-- 指标：怎么算、取了哪一行 -->
+<div class="modal" id="metricModal" aria-hidden="true">
+  <div class="modal-scrim" data-close="metricModal"></div>
+  <div class="modal-frame centered mid-frame metric-frame">
+    <div class="critique-head">
+      <div><div class="source-kicker">口径与取数</div><h2 id="metricTitle">怎么算、取了哪一行</h2></div>
+      <button class="icon-btn" data-close="metricModal" aria-label="关闭">✕</button>
+    </div>
+    <div id="metricBody"></div>
   </div>
 </div>
 

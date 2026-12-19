@@ -132,14 +132,37 @@ def parse_statement(doc, kind, bs_start=0, ocr_pages=None):
         pp, ok = printed_page(page)
         ex = EX.extract_page(page, y_from, ocr=(ocr_pages or {}).get(pi))
         units[ex["unit"]] = units.get(ex["unit"], 0) + 1
+        page_rows = []
         for r in ex["rows"]:
-            a, conf, how = map_label(r["label"], idx, choices)
-            if not a:
-                rows.append({"unmapped": r["label"], "page": pi + 1})
+            # 折行科目名优先用拼回的完整名（如「归属于母公司股东的净利润」）：
+            # 置信度更高、或同为精确匹配且科目名更长时采用
+            best = None
+            for lb in (r.get("label"), r.get("label_full")):
+                if not lb:
+                    continue
+                a, conf, how = map_label(lb, idx, choices)
+                if not a:
+                    continue
+                score = (conf, 1 if how == "exact" else 0, len(a["name"]))
+                if best is None or score >= best[0]:
+                    best = (score, a, conf, how, lb)
+            if not best:
+                page_rows.append({"unmapped": r.get("label_full") or r.get("label"), "page": pi + 1})
                 continue
-            rows.append({"acc": a, "conf": conf, "how": how, "label": r["label"],
-                         "vals": r["vals"], "page": pi + 1, "printed": pp,
-                         "bbox": r["bbox"], "unit": ex["unit"], "cols": ex["cols"]})
+            _, a, conf, how, lb = best
+            page_rows.append({"acc": a, "conf": conf, "how": how, "label": lb,
+                              "rawLabel": r.get("label"),
+                              "vals": r["vals"], "page": pi + 1, "printed": pp,
+                              "bbox": r["bbox"], "unit": ex["unit"], "cols": ex["cols"]})
+        # 「财务费用」下面的「其中：利息费用 / 利息收入」是费用明细，不是利润表顶部的利息收入行
+        fin_i = next((i for i, x in enumerate(page_rows)
+                      if x.get("acc") and x["acc"]["key"] == "finance_exp"), None)
+        if fin_i is not None:
+            for x in page_rows[fin_i + 1:]:
+                if x.get("acc") and x["acc"]["key"] in ("interest_inc", "interest_exp", "fee_inc"):
+                    x.pop("acc", None)
+                    x["unmapped"] = x.get("label")
+        rows.extend(page_rows)
     # 以出现次数最多的单位为准
     unit = max(units.items(), key=lambda kv: kv[1])[0] if units else "元"
     return {"pages": [p + 1 for p, _ in pages], "rows": rows, "unit": unit}
@@ -208,60 +231,95 @@ def rel(a, b):
 
 
 def reconcile(bs, is_, cf):
+    """勾稽校验：每条都带公式、参与科目、容差与四档结论。
+
+    状态：严格一致 / 容差内通过 / 不一致 / 缺数据未校验。
+    """
     def get(rows, key, f="cur"):
         for r in rows:
             if r["key"] == key:
                 return r[f]
         return None
+
+    def item(rows, key, label=None):
+        for r in rows:
+            if r["key"] == key:
+                return {"key": key, "label": label or r["name"], "value": r.get("cur")}
+        return {"key": key, "label": label or key, "value": None}
+
     out = []
 
-    def chk(name, lhs, rhs, tol=0.006, unit="千元"):
+    def chk(name, formula, lhs, rhs, items, tol_rel=0.002, tol_abs=2.0):
+        tol_text = f"绝对差 ≤ {tol_abs:g} 千元，或相对差 ≤ {tol_rel * 100:g}%"
         if lhs is None or rhs is None:
-            out.append({"name": name, "ok": None, "status": "数据缺失", "lhs": lhs, "rhs": rhs})
+            out.append({"name": name, "formula": formula, "items": items,
+                        "lhs": lhs, "rhs": rhs, "diff": None, "ok": None,
+                        "status": "缺数据未校验", "tolerance": None,
+                        "toleranceText": tol_text + "（缺数据时不校验）"})
             return
         d = lhs - rhs
-        ok = abs(d) <= max(2.0, abs(rhs) * tol)
-        out.append({"name": name, "ok": ok, "status": "一致" if ok else "不一致",
-                    "lhs": lhs, "rhs": rhs, "diff": d})
+        strict = max(0.01, abs(rhs) * 1e-9)
+        tol = max(tol_abs, abs(rhs) * tol_rel)
+        if abs(d) <= strict:
+            status, ok = "严格一致", True
+        elif abs(d) <= tol:
+            status, ok = "容差内通过", True
+        else:
+            status, ok = "不一致", False
+        out.append({"name": name, "formula": formula, "items": items,
+                    "lhs": lhs, "rhs": rhs, "diff": d, "ok": ok, "status": status,
+                    "tolerance": tol, "toleranceText": tol_text})
 
     at, lt, et = get(bs, "assets_total"), get(bs, "liab_total"), get(bs, "equity_total")
-    if lt is not None and et is not None and at is not None:
-        chk("资产总计 = 负债合计 + 股东权益合计", at, lt + et)
+    chk("资产总计 = 负债合计 + 股东权益合计", "负债合计 + 股东权益合计 = 资产总计",
+        None if None in (lt, et) else lt + et, at,
+        [item(bs, "liab_total"), item(bs, "equity_total"), item(bs, "assets_total")])
     ca, nca = get(bs, "cur_a_total"), get(bs, "noncur_a_total")
-    if ca is not None and nca is not None and at is not None:
-        chk("流动资产合计 + 非流动资产合计 = 资产总计", ca + nca, at)
+    chk("流动资产合计 + 非流动资产合计 = 资产总计", "流动资产合计 + 非流动资产合计 = 资产总计",
+        None if None in (ca, nca) else ca + nca, at,
+        [item(bs, "cur_a_total"), item(bs, "noncur_a_total"), item(bs, "assets_total")])
     cl, ncl = get(bs, "cur_l_total"), get(bs, "noncur_l_total")
-    if cl is not None and ncl is not None and lt is not None:
-        chk("流动负债合计 + 非流动负债合计 = 负债合计", cl + ncl, lt)
+    chk("流动负债合计 + 非流动负债合计 = 负债合计", "流动负债合计 + 非流动负债合计 = 负债合计",
+        None if None in (cl, ncl) else cl + ncl, lt,
+        [item(bs, "cur_l_total"), item(bs, "noncur_l_total"), item(bs, "liab_total")])
     ep, mi = get(bs, "equity_parent"), get(bs, "minority")
-    if ep is not None and mi is not None and et is not None:
-        chk("归母权益 + 少数股东权益 = 股东权益合计", ep + mi, et)
+    chk("归母权益 + 少数股东权益 = 股东权益合计", "归母权益 + 少数股东权益 = 股东权益合计",
+        None if None in (ep, mi) else ep + mi, et,
+        [item(bs, "equity_parent"), item(bs, "minority"), item(bs, "equity_total")])
     le = get(bs, "le_total")
-    if le is not None and at is not None:
-        chk("负债和股东权益总计 = 资产总计", le, at)
+    chk("负债和股东权益总计 = 资产总计", "负债和股东权益总计 = 资产总计",
+        le, at, [item(bs, "le_total"), item(bs, "assets_total")])
 
     op, noi, noe, tp = get(is_, "op_profit"), get(is_, "nonop_inc"), get(is_, "nonop_exp"), get(is_, "total_profit")
-    if op is not None and tp is not None:
-        adj = op + (noi or 0) - abs(noe or 0)
-        chk("营业利润 + 营业外收入 − 营业外支出 = 利润总额", adj, tp, 0.02)
+    chk("营业利润 + 营业外收入 − 营业外支出 = 利润总额", "营业利润 + 营业外收入 − 营业外支出 = 利润总额",
+        None if op is None else op + (noi or 0) - abs(noe or 0), tp,
+        [item(is_, "op_profit"), item(is_, "nonop_inc"), item(is_, "nonop_exp"), item(is_, "total_profit")],
+        tol_rel=0.005)
     it, npp = get(is_, "income_tax"), get(is_, "net_profit")
-    if tp is not None and it is not None and npp is not None:
-        chk("利润总额 − 所得税费用 = 净利润", tp - abs(it), npp, 0.02)
+    chk("利润总额 − 所得税费用 = 净利润", "利润总额 − 所得税费用 = 净利润",
+        None if None in (tp, it) else tp - abs(it), npp,
+        [item(is_, "total_profit"), item(is_, "income_tax"), item(is_, "net_profit")], tol_rel=0.005)
     par, mio = get(is_, "np_parent"), get(is_, "minority_pl")
-    if par is not None and mio is not None and npp is not None:
-        chk("归母净利润 + 少数股东损益 = 净利润", par + mio, npp)
+    chk("归母净利润 + 少数股东损益 = 净利润", "归属于母公司股东的净利润 + 少数股东损益 = 净利润",
+        None if None in (par, mio) else par + mio, npp,
+        [item(is_, "np_parent"), item(is_, "minority_pl"), item(is_, "net_profit")])
     rt, rv, ii, fi = get(is_, "rev_total"), get(is_, "rev"), get(is_, "interest_inc"), get(is_, "fee_inc")
-    if rt is not None and rv is not None:
-        chk("营业收入 + 利息收入 + 手续费收入 = 营业总收入", rv + (ii or 0) + (fi or 0), rt, 0.01)
+    chk("营业收入 + 利息收入 + 手续费收入 = 营业总收入", "营业收入 + 利息收入 + 手续费及佣金收入 = 营业总收入",
+        None if rv is None else rv + (ii or 0) + (fi or 0), rt,
+        [item(is_, "rev"), item(is_, "interest_inc"), item(is_, "fee_inc"), item(is_, "rev_total")],
+        tol_rel=0.001)
 
-    ni, dn = get(cf, "cash_net_inc"), None
+    ni = get(cf, "cash_net_inc")
     cb, ce = get(cf, "cash_begin"), get(cf, "cash_end")
-    if cb is not None and ce is not None and ni is not None:
-        chk("期末现金 − 期初现金 = 现金净增加额", ce - cb, ni)
+    chk("期末现金 − 期初现金 = 现金净增加额", "期末现金及现金等价物余额 − 期初现金及现金等价物余额 = 现金净增加额",
+        None if None in (cb, ce) else ce - cb, ni,
+        [item(cf, "cash_end"), item(cf, "cash_begin"), item(cf, "cash_net_inc")])
     ocf, icf, fcf = get(cf, "ocf"), get(cf, "icf"), get(cf, "fcf")
     fx = get(cf, "fx_effect") or 0
-    if None not in (ocf, icf, fcf, ni):
-        chk("经营 + 投资 + 筹资 + 汇率 = 现金净增加额", ocf + icf + fcf + fx, ni, 0.01)
+    chk("经营 + 投资 + 筹资 + 汇率 = 现金净增加额", "经营净额 + 投资净额 + 筹资净额 + 汇率影响 = 现金净增加额",
+        None if None in (ocf, icf, fcf) else ocf + icf + fcf + fx, ni,
+        [item(cf, "ocf"), item(cf, "icf"), item(cf, "fcf"), item(cf, "fx_effect"), item(cf, "cash_net_inc")],
+        tol_rel=0.001)
     return out
 
 

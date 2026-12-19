@@ -45,7 +45,7 @@ RELATED = {
     ],
     "ar": [
         {"stmt":"is","key":"rev","type":"构成关系","why":"应收账款由赊销形成，与营业收入同源",
-         "meaning":"应收账款增速持续高于收入增速，意味着回款周期在拉长；但如果两者接近，说明销售政策没有明显放松。要判断是否异常，还得看账龄和坏账计提比例。",
+         "meaning":"应收账款增速快于营业收入时，提示需要检查信用政策和结算节奏；现有证据不能确认公司通过放宽赊销推动增长。账龄结构变化与坏账计提比例是否匹配，需要结合附注判断。",
          "next":"看账龄结构是否向长账龄迁移、坏账计提比例是否下降。"},
         {"stmt":"cf","key":"cash_sales","type":"反向变动","why":"收现与赊销此消彼长",
          "meaning":"销售收现比（收现 ÷ 营业收入）下降，通常与应收账款上升同时出现；这是同一个业务事实的两面，不是两条独立证据。",
@@ -706,7 +706,8 @@ def extract_aging(doc, head_pi, key, pack, expect=None, name=None, head_y=0.0):
             "anchor": anchor, "unit": unit, "rows": rows, "total": total,
             "overdueText": overdue,
         }
-    return {"status": "missing", "reason": "附注中没有检索到可识别的账龄分析表，需人工复核"}
+    return {"status": "missing", "statusKey": "parse_gap",
+            "reason": "原文可能有，系统未识别：附注中没有检索到可识别的账龄分析表，需人工复核"}
 
 
 def extract_overdue_sentence(doc, head_pi, key, pack):
@@ -727,7 +728,8 @@ def extract_overdue_sentence(doc, head_pi, key, pack):
         return {"status": "text", "page": pi + 1, "printed": _printed(page, pi),
                 "anchor": anchor, "rows": [], "total": {"cur": None, "prev": None},
                 "overdueText": s}
-    return {"status": "missing", "reason": "附注中没有检索到账龄或逾期说明，需人工复核"}
+    return {"status": "missing", "statusKey": "parse_gap",
+            "reason": "原文可能有，系统未识别：附注中没有检索到账龄或逾期说明，需人工复核"}
 
 
 def _add_anchor(pack, name, pi, page, bbox=None):
@@ -1516,10 +1518,10 @@ def build_drilldowns(doc, pack, note_start):
         if key == "np_parent":
             syn = ["归属于母公司股东的净利润", "归属于母公司所有者的净利润", "净利润"]
         head = find_note_head(doc, syn, note_start, texts)
-        comp = {"status": "missing",
-                "reason": ("损益/现金流科目按性质汇总列示，未做自动构成拆分，需人工复核"
+        comp = {"status": "missing", "statusKey": "parse_gap",
+                "reason": ("损益/现金流科目按性质汇总列示，系统未做自动构成拆分，需人工复核"
                            if key not in AUTO_COMP else
-                           "该 PDF 的附注版式尚未自动适配（或未检索到明细），需人工复核")}
+                           "原文可能有，系统未识别：该 PDF 的附注版式尚未自动适配（或未检索到明细），需人工复核")}
         anchor = None
         if head:
             pi, y, raw = head
@@ -1568,7 +1570,8 @@ def build_drilldowns(doc, pack, note_start):
                     "section": "附注 · 存货分类与跌价准备"})
 
         # 账龄分析：应收类/预付类有完整账龄表；应付类只有一句长账龄文字说明
-        aging = {"status": "missing", "reason": "附注中没有检索到账龄分析，需人工复核"}
+        aging = {"status": "missing", "statusKey": "parse_gap",
+                 "reason": "原文可能有，系统未识别：附注中没有检索到可识别的账龄分析，需人工复核"}
         if head:
             gross_expect = None
             if comp.get("status") == "found" and comp.get("rows"):
@@ -1585,8 +1588,8 @@ def build_drilldowns(doc, pack, note_start):
             # 账龄块已覆盖该信息，直接废弃不可靠的构成
             if aging.get("status") == "found" and comp.get("status") == "found" \
                     and any(x.get("cur") is None for x in comp.get("rows", [])):
-                comp = {"status": "missing",
-                        "reason": "该附注的账龄表与构成表版式重叠，通用构成不可靠，改见下方「账龄分析」；"
+                comp = {"status": "missing", "statusKey": "undisclosed",
+                        "reason": "附注以账龄表披露、未单列二级科目构成（见下方「账龄分析」）；"
                                   "账龄总额为坏账准备前的账面余额，与报表净额之差即坏账准备"}
 
         # 坏账准备计提结构（单项 vs 组合、按账龄计提比例、变动）
@@ -1595,12 +1598,12 @@ def build_drilldowns(doc, pack, note_start):
             provision = extract_provision(doc, head[0], key, pack, r["cur"], name, head[1])
         if comp["status"] != "found" and (aging.get("status") == "found" or provision):
             if key in AGING_KEYS:
-                comp = {"status": "missing",
+                comp = {"status": "missing", "statusKey": "undisclosed",
                         "reason": ("附注以账龄与坏账计提方法披露，未单列二级科目构成；见下方「账龄分析」与「坏账准备计提结构」"
                                    if key == "ar" else
                                    "附注以账龄披露，未单列二级科目构成；见下方「账龄分析」")}
             else:
-                comp = {"status": "missing",
+                comp = {"status": "missing", "statusKey": "undisclosed",
                         "reason": "附注按计提方法披露，未单列二级科目构成；见下方「坏账准备计提结构」"}
 
         # 应收票据质量：承兑人结构、质押、已背书或贴现未到期
@@ -1634,7 +1637,8 @@ def build_drilldowns(doc, pack, note_start):
         for e in text_explanations(doc, syn, texts=texts):
             biz.append({"source": "年报正文", "text": e["text"], "page": e["page"], "printed": e["printed"]})
         if not biz:
-            biz.append({"source": "none", "text": "年报正文与附注中未检索到针对该科目的明确解释，标记为「未披露 / 无法确认」。"})
+            biz.append({"source": "none", "statusKey": "not_searched",
+                        "text": "尚未搜索到：已检索的正文与附注中未找到针对该科目的明确解释（不代表公司未披露）。"})
 
         out[f"{stmt}.{key}"] = {
             "key": key, "stmt": stmt, "name": name,
@@ -1648,7 +1652,7 @@ def build_drilldowns(doc, pack, note_start):
             "business": biz,
             "cashFlowBridge": cash_bridge(rows_index) if key in ("cash", "ocf") else None,
             "boundary": BOUNDARY.get(stmt, []) + [
-                f"本页明细来自附注表格的自动抽取（{comp.get('status') == 'found' and '已定位' or '未定位'}），"
+                f"本页明细来自附注表格的自动抽取（{comp.get('status') == 'found' and '已定位' or '原文可能有、系统未识别'}），"
                 "科目名映射存在误配可能，请对照右侧原文核对。"],
             "confidence": round(min(0.99, (r.get("conf") or 0.8) * (0.96 if comp["status"] == "found" else 0.82)), 2),
         }

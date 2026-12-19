@@ -6,8 +6,13 @@
   "use strict";
 
   const S = {
-    view: "parse",
+    view: "read",
     mode: "",
+    approx: false,
+    boundaryApprox: false,
+    cards: [],
+    read: { taskId: null, step: 1, initChoice: null, finalChoice: null },
+    claimResult: null,
     samples: [],
     uploaded: 0,
     uploadLimit: 5,
@@ -75,6 +80,94 @@
     return fmtQian(f.value);
   }
 
+  /* ============================================================ 指标注册表
+     纪律：每个指标绑定一个明确字段，不做静默替换。
+     「营业收入」与「营业总收入」是两个字段；「归母净利润」与「净利润」是两个字段。
+     缺字段时返回 null，并在页面上写明缺什么；用户点指标可看到「怎么算」与「取了哪一行」。 */
+  const METRIC_DEFS = {
+    "is.rev": { label: "营业收入", field: "合并利润表「营业收入」行", note: "不含利息收入与手续费及佣金收入；与「营业总收入」不是同一个数" },
+    "is.rev_total": { label: "营业总收入", field: "合并利润表「营业总收入」行", note: "= 营业收入 + 利息收入 + 手续费及佣金收入" },
+    "is.np_parent": { label: "归母净利润", field: "合并利润表「归属于母公司股东的净利润」行", note: "扣除少数股东损益后的净利润" },
+    "is.net_profit": { label: "净利润", field: "合并利润表「净利润」行", note: "合并口径，含少数股东损益；不能当作归母净利润" },
+    "is.total_profit": { label: "利润总额", field: "合并利润表「利润总额」行" },
+    "is.op_profit": { label: "营业利润", field: "合并利润表「营业利润」行" },
+    "is.cost": { label: "营业成本", field: "合并利润表「营业成本」行" },
+    "is.selling": { label: "销售费用", field: "合并利润表「销售费用」行" },
+    "is.admin": { label: "管理费用", field: "合并利润表「管理费用」行" },
+    "is.rd": { label: "研发费用", field: "合并利润表「研发费用」行" },
+    "is.minority_pl": { label: "少数股东损益", field: "合并利润表「少数股东损益」行" },
+    "bs.ar": { label: "应收账款", field: "合并资产负债表「应收账款」行" },
+    "bs.notes": { label: "应收票据", field: "合并资产负债表「应收票据」行" },
+    "bs.fin_recv": { label: "应收款项融资", field: "合并资产负债表「应收款项融资」行" },
+    "bs.inventory": { label: "存货", field: "合并资产负债表「存货」行" },
+    "bs.ap": { label: "应付账款", field: "合并资产负债表「应付账款」行" },
+    "bs.assets_total": { label: "资产总计", field: "合并资产负债表「资产总计」行" },
+    "bs.liab_total": { label: "负债合计", field: "合并资产负债表「负债合计」行" },
+    "bs.equity_parent": { label: "归母股东权益", field: "合并资产负债表「归属于母公司股东权益合计」行" },
+    "bs.equity_total": { label: "股东权益合计", field: "合并资产负债表「股东权益合计」行" },
+    "bs.contract_liab": { label: "合同负债", field: "合并资产负债表「合同负债」行" },
+    "cf.ocf": { label: "经营活动现金流量净额", field: "合并现金流量表「经营活动产生的现金流量净额」行" },
+    "cf.cash_sales": { label: "销售商品、提供劳务收到的现金", field: "合并现金流量表对应行" },
+    "cf.capex": { label: "购建长期资产支付的现金", field: "合并现金流量表对应行" }
+  };
+  function mdef(id) { return METRIC_DEFS[id] || { label: id, field: id }; }
+  function mrow(pack, id) { const p = id.split("."); return srow(pack, p[0], p[1]); }
+  function mval(pack, id, ph) {
+    const r = mrow(pack, id);
+    if (!r) return null;
+    const v = r[ph || "cur"];
+    return (v == null || !isFinite(v)) ? null : v;
+  }
+  function mgrowth(pack, id) {
+    const c = mval(pack, id), p = mval(pack, id, "prev");
+    return (c == null || p == null || p === 0) ? null : c / p - 1;
+  }
+  function metricChip(pack, id, extra) {
+    const r = mrow(pack, id), d = mdef(id);
+    const c = mval(pack, id), p = mval(pack, id, "prev");
+    const g = mgrowth(pack, id);
+    const txt = c == null
+      ? d.label + "：未解析到"
+      : d.label + " " + fmtQian(c) + (g == null ? "" : "（同比 " + (g >= 0 ? "+" : "(") + (Math.abs(g) * 100).toFixed(2) + (g >= 0 ? "%" : "%)") + "）");
+    return '<button class="m-chip' + (c == null ? " miss" : "") + '" data-metric="' + esc(id) + '" title="点看怎么算、取了哪一行">'
+      + esc(txt) + (extra ? "<em>" + esc(extra) + "</em>" : "") + "</button>";
+  }
+  function metricRowHTML(pack, id) {
+    const d = mdef(id), r = mrow(pack, id);
+    const c = mval(pack, id), p = mval(pack, id, "prev");
+    let h = '<div class="mx-field"><div class="mx-ft"><b>' + esc(d.label) + "</b>"
+      + '<span>' + esc(STATEMENT_NAME[id.split(".")[0]] || "") + "</span></div>";
+    if (!r) {
+      h += '<div class="mx-miss">本报告未解析到这一行；不会用其他字段静默替代。</div></div>';
+      return h;
+    }
+    h += '<table class="mx-tbl"><tbody>'
+      + "<tr><td>原文行名</td><td>" + esc(r.name) + (r.raw && r.raw !== r.name ? "（" + esc(r.raw) + "）" : "") + "</td></tr>"
+      + "<tr><td>本期</td><td class=\"num\">" + (c == null ? "—" : fmtQian(c) + " 千元") + "</td></tr>"
+      + "<tr><td>上期</td><td class=\"num\">" + (p == null ? "—" : fmtQian(p) + " 千元") + "</td></tr>"
+      + "<tr><td>页码</td><td>PDF 第 " + esc(r.page) + " 页 / 印刷第 " + esc(r.printed || r.page) + " 页</td></tr>"
+      + "</tbody></table>";
+    if (r.anchor) h += '<button class="btn tiny" data-anchor="' + esc(r.anchor) + '">看原文这一行</button>';
+    if (c == null || p == null) h += '<div class="mx-warn">本期或上期缺数字，涉及该字段的比率与增速无法计算。</div>';
+    if (d.note) h += '<div class="mx-note">口径：' + esc(d.note) + "</div>";
+    return h + "</div>";
+  }
+  function metricExplainHTML(pack, id, formula, id2) {
+    let h = '<div class="mx">';
+    if (formula) h += '<div class="mx-k">怎么算</div><div class="mx-f">' + esc(formula) + "</div>";
+    h += '<div class="mx-k">取了哪一行</div>' + metricRowHTML(pack, id);
+    if (id2) h += metricRowHTML(pack, id2);
+    h += "</div>";
+    return h;
+  }
+  function openMetric(id, formula, id2) {
+    const pack = viewPack() || S.pack;
+    if (!pack) return;
+    $("#metricTitle").textContent = mdef(id).label + " · 怎么算、取了哪一行";
+    $("#metricBody").innerHTML = metricExplainHTML(pack, id, formula, id2);
+    $("#metricModal").classList.add("on");
+  }
+
   /* ============================================================ 外壳 */
   function renderShell() {
     $$(".vs").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-view") === S.view); });
@@ -92,9 +185,17 @@
           + esc(p.company.code || "—") + "</span>"
         : "<span style=\"color:var(--ink-4)\">尚未选择公司包</span>";
     $("#footnoteText").textContent = "仅用于公开信息核验与学习，不构成投资建议。"
-      + "支持范围：文本型 A 股非金融年报的标准三表；扫描件不支持。解析结果标注置信度，低置信度需人工复核。";
+      + "支持范围：A 股非金融年报的标准三表；文本层直接解析，三表为图片页时自动 OCR，识别结果均需人工复核。";
     const rc = p && p.parse ? p.parse.recon : [];
-    $("#reconBadge").textContent = rc.length ? (rc.filter(function (r) { return r.ok; }).length + "/" + rc.length) : "—";
+    const strict = rc.filter(function (r) { return r.status === "严格一致"; }).length;
+    const okAll = rc.filter(function (r) { return r.ok; }).length;
+    $("#reconBadge").textContent = rc.length
+      ? (strict === rc.length ? "严格一致 " + strict + "/" + rc.length : "通过 " + okAll + "/" + rc.length) : "—";
+    $("#reconBadge").title = rc.length
+      ? "严格一致 " + strict + " 条 · 容差内通过 " + rc.filter(function (r) { return r.status === "容差内通过"; }).length
+        + " 条 · 不一致 " + rc.filter(function (r) { return r.status === "不一致"; }).length
+        + " 条 · 缺数据未校验 " + rc.filter(function (r) { return r.status === "缺数据未校验"; }).length + " 条"
+      : "";
     $("#taskbar").style.display = S.view === "parse" ? "" : "none";
   }
 
@@ -112,7 +213,8 @@
         ? (fin ? "已选 " + n + " 家：财务分析按同一套公式并排对比。"
           : "已选 " + n + " 家：中间是同一科目、每家一列的报表对比。")
         : (fin ? "再选一家，财务数据分析就变成并排对比。"
-          : "再选一家，三表就变成并排对比形态。")) + "</div>"
+          : S.view === "read" ? "当前任务使用主公司包；点其他公司包可切换样例。"
+            : "再选一家，三表就变成并排对比形态。")) + "</div>"
       + '<div class="pack-list">';
     S.samples.forEach(function (s) {
       const on = S.cmp.ids.indexOf(s.id) >= 0;
@@ -173,16 +275,49 @@
   const pp = (x) => (x == null || !isFinite(x) ? "—"
     : x < 0 ? "(" + (Math.abs(x) * 100).toFixed(2) + "pp)" : "+" + (x * 100).toFixed(2) + "pp");
 
+  /* 杜邦分解：营业收入（is.rev）与归母净利润（is.np_parent）/ 期末归母权益（bs.equity_parent）成对取数。
+     缺归母字段时只在明确标注「替代口径」的前提下回退，绝不继续挂「归母」标签。 */
   function dupont(pack) {
     const g = function (ph) {
-      const rev = firstOf(pack, "is", ["rev_total", "rev"], ph);
-      const np = firstOf(pack, "is", ["np_parent", "net_profit"], ph);
-      const ast = sv(pack, "bs", "assets_total", ph);
-      const eq = firstOf(pack, "bs", ["equity_parent", "equity_total"], ph);
-      if (!rev || !np || !ast || !eq) return null;
-      return { rev: rev, np: np, ast: ast, eq: eq, roe: np / eq, m: np / rev, t: rev / ast, l: ast / eq, ph: ph };
+      const rev = mval(pack, "is.rev", ph);
+      const npp = mval(pack, "is.np_parent", ph);
+      const npt = mval(pack, "is.net_profit", ph);
+      const ast = mval(pack, "bs.assets_total", ph);
+      const eqp = mval(pack, "bs.equity_parent", ph);
+      const eqt = mval(pack, "bs.equity_total", ph);
+      const missing = [];
+      let np = npp, npKey = "is.np_parent", npLabel = "归母净利润";
+      if (np == null && npt != null) {
+        np = npt; npKey = "is.net_profit"; npLabel = "净利润";
+      }
+      let eq = eqp, eqKey = "bs.equity_parent", eqLabel = "期末归母权益";
+      if (eq == null && eqt != null) {
+        eq = eqt; eqKey = "bs.equity_total"; eqLabel = "期末股东权益合计";
+      }
+      if (rev == null) missing.push("营业收入");
+      if (np == null) missing.push("归母净利润/净利润");
+      if (ast == null) missing.push("资产总计");
+      if (eq == null) missing.push("归母权益/股东权益合计");
+      if (missing.length) return { missing: true, missingFields: missing, ph: ph, rev: rev, np: np, ast: ast, eq: eq };
+      const substituted = npKey !== "is.np_parent" || eqKey !== "bs.equity_parent";
+      const notes = [];
+      if (npKey !== "is.np_parent") notes.push("缺归母净利润：以合并净利润替代（非归母口径）");
+      if (eqKey !== "bs.equity_parent") notes.push("缺归母权益：以股东权益合计替代（非归母口径）");
+      return {
+        rev: rev, np: np, npKey: npKey, npLabel: npLabel, ast: ast,
+        eq: eq, eqKey: eqKey, eqLabel: eqLabel,
+        roe: np / eq, m: np / rev, t: rev / ast, l: ast / eq, ph: ph,
+        substituted: substituted, notes: notes,
+        caliber: substituted ? "mixed" : "parent",
+        roeLabel: substituted
+          ? "期末权益口径 ROE（" + npLabel + " / " + eqLabel + "，非归母替代口径）"
+          : "期末权益口径 ROE（归母净利润 / 期末归母权益）"
+      };
     };
     return { cur: g("cur"), prev: g("prev") };
+  }
+  function dupontMissingText(d) {
+    return "缺 " + ((d && d.missingFields) || []).join("、") + "，无法做杜邦分解；不会用其他字段静默替代。";
   }
 
   /* ============================================================ 桑基图 */
@@ -298,7 +433,7 @@
 
   /* 收支拆解：收入（+其他收益）→ 成本费用 / 税金 / 净利 */
   function dupontChart(p) {
-    const rev = firstOf(p, "is", ["rev_total", "rev"]);
+    const rev = mval(p, "is.rev_total");
     const op = sv(p, "is", "op_profit");
     const tp = sv(p, "is", "total_profit");
     const np = sv(p, "is", "net_profit");
@@ -329,46 +464,115 @@
     return sankeySVG(nodes, links, { h: 268, base: rev });
   }
 
-  /* 财务比率：单家与并排用同一套公式，避免两边口径漂移 */
-  function finRatios(pack, ph) {
+  /* 周转效率：统一一套缺数据规则。
+     本期（2023）平均余额 =（2022 年末 + 2023 年末）/ 2 —— 两期都在本年报里，可计算。
+     上期（2022）平均余额需要 2021 年末余额 —— 本年报未披露，标准模式下拒绝计算；
+     近似模式用上期末单点替代，但必须单独标记，不能与标准结果混在一起。 */
+  const TURN_CFG = {
+    ar: { balKey: "ar", balName: "应收账款", flowId: "is.rev", flowName: "营业收入",
+          labelTurn: "应收账款周转率", labelDays: "应收账款周转天数" },
+    inventory: { balKey: "inventory", balName: "存货", flowId: "is.cost", flowName: "营业成本",
+                 labelTurn: "存货周转率", labelDays: "存货周转天数" },
+    ap: { balKey: "ap", balName: "应付账款", flowId: "is.cost", flowName: "营业成本",
+          labelTurn: "应付账款周转率", labelDays: "应付账款周转天数" }
+  };
+  function turnoverData(pack, key, opts) {
+    opts = opts || {};
+    const cfg = TURN_CFG[key];
+    if (!cfg || !pack) return null;
+    const flowRow = mrow(pack, cfg.flowId);
+    const balRow = mrow(pack, "bs." + cfg.balKey);
+    const fc = flowRow && flowRow.cur != null ? Math.abs(flowRow.cur) : null;
+    const fp = flowRow && flowRow.prev != null ? Math.abs(flowRow.prev) : null;
+    const bc = balRow && balRow.cur != null ? Math.abs(balRow.cur) : null;
+    const bp = balRow && balRow.prev != null ? Math.abs(balRow.prev) : null;
+    let cur = null, curReason = "";
+    if (fc != null && bc != null && bp != null && (bc + bp) > 0) {
+      const avg = (bc + bp) / 2;
+      const turn = fc / avg;
+      cur = { turn: turn, days: 365 / turn, avg: avg, approx: false };
+    } else {
+      const lack = [];
+      if (fc == null) lack.push("本期" + cfg.flowName);
+      if (bc == null) lack.push("本期末" + cfg.balName);
+      if (bp == null) lack.push("上期末" + cfg.balName);
+      curReason = "缺 " + lack.join("、") + "，无法计算本期周转";
+    }
+    const prevYear = (pack.periods && pack.periods.prev_year) ? pack.periods.prev_year : "";
+    const prevPrevYear = prevYear ? String(+prevYear - 1) : "上上";
+    let prev = null, prevReason = "";
+    if (fp == null || bp == null) {
+      prevReason = "缺上期" + cfg.flowName + "或" + cfg.balName + "余额，上期周转不计算";
+    } else if (!opts.approx) {
+      prevReason = "缺 " + prevPrevYear + " 年末" + cfg.balName + "余额（本年报只列两期），标准模式不计算上期";
+    } else {
+      const turn = bp ? fp / bp : null;
+      if (turn) prev = { turn: turn, days: 365 / turn, avg: bp, approx: true };
+      else prevReason = "上期末" + cfg.balName + "余额为 0，无法计算";
+    }
+    return {
+      key: key, cfg: cfg, flowRow: flowRow, balRow: balRow, flowName: cfg.flowName, balName: cfg.balName,
+      cur: cur, prev: prev, curReason: curReason, prevReason: prevReason, approxMode: !!opts.approx,
+      flowChg: (fc != null && fp != null && fp !== 0) ? fc / fp - 1 : null,
+      balChg: (bc != null && bp != null && bp !== 0) ? bc / bp - 1 : null,
+      /* 兼容旧字段 */
+      bal: balRow, avg: cur ? cur.avg : null, turn: cur ? cur.turn : null, days: cur ? cur.days : null
+    };
+  }
+
+  /* 财务比率：单家与并排用同一套公式；每个比率绑定明确字段，缺字段返回 null 并说明原因 */
+  function finRatios(pack, ph, opts) {
+    opts = opts || {};
     const A = function (v) { return v == null || !isFinite(v) ? null : Math.abs(v); };
     const dv = function (a, b) { return (a == null || b == null || b === 0) ? null : a / b; };
-    const rev = firstOf(pack, "is", ["rev_total", "rev"], ph);
-    const cost = A(sv(pack, "is", "cost", ph));
-    const op = sv(pack, "is", "op_profit", ph);
-    const np = sv(pack, "is", "net_profit", ph);
-    const npp = firstOf(pack, "is", ["np_parent", "net_profit"], ph);
-    const tp = sv(pack, "is", "total_profit", ph);
-    const sell = A(sv(pack, "is", "selling", ph)), admin = A(sv(pack, "is", "admin", ph));
-    const rd = A(sv(pack, "is", "rd", ph));
-    const ast = sv(pack, "bs", "assets_total", ph), lia = sv(pack, "bs", "liab_total", ph);
-    const eq = firstOf(pack, "bs", ["equity_parent", "equity_total"], ph);
-    const ca = sv(pack, "bs", "cur_a_total", ph), cl = sv(pack, "bs", "cur_l_total", ph);
-    const inv = sv(pack, "bs", "inventory", ph), cash = sv(pack, "bs", "cash", ph);
-    const debt = ["st_loan", "lt_loan", "bonds", "lease_liab", "noncur_1y_l"].reduce(function (a, k) {
-      const v = sv(pack, "bs", k, ph);
+    const rev = mval(pack, "is.rev", ph);
+    const revTotal = mval(pack, "is.rev_total", ph);
+    const cost = A(mval(pack, "is.cost", ph));
+    const op = mval(pack, "is.op_profit", ph);
+    const np = mval(pack, "is.net_profit", ph);
+    const npp = mval(pack, "is.np_parent", ph);
+    const tp = mval(pack, "is.total_profit", ph);
+    const sell = A(mval(pack, "is.selling", ph)), admin = A(mval(pack, "is.admin", ph));
+    const rd = A(mval(pack, "is.rd", ph));
+    const ast = mval(pack, "bs.assets_total", ph), lia = mval(pack, "bs.liab_total", ph);
+    const eqp = mval(pack, "bs.equity_parent", ph), eqt = mval(pack, "bs.equity_total", ph);
+    const ca = mval(pack, "bs.cur_a_total", ph), cl = mval(pack, "bs.cur_l_total", ph);
+    const inv = mval(pack, "bs.inventory", ph), cash = mval(pack, "bs.cash", ph);
+    const debt = ["bs.st_loan", "bs.lt_loan", "bs.bonds", "bs.lease_liab", "bs.noncur_1y_l"].reduce(function (a, id) {
+      const v = mval(pack, id, ph);
       return v == null ? a : a + v;
     }, 0);
     const exp = (sell == null || admin == null || rd == null) ? null : (sell + admin + rd);
-    /* 周转效率：平均余额固定取本期与上期的平均，两个 ph 下结果一致 */
-    const avgBal = function (k) {
-      const a = sv(pack, "bs", k, "cur"), b = sv(pack, "bs", k, "prev");
-      return (a == null || b == null || !b) ? null : (Math.abs(a) + Math.abs(b)) / 2;
+    const roe = (npp != null && eqp != null) ? npp / eqp : null;
+    const lackRoe = [];
+    if (npp == null) lackRoe.push("归母净利润");
+    if (eqp == null) lackRoe.push("期末归母权益");
+    const roeReason = roe != null ? "" : "缺" + lackRoe.join("、") + "，不计算归母口径 ROE";
+    const roeMixed = (roe == null && np != null && eqt != null) ? np / eqt : null;
+    const pickT = function (t) {
+      if (!t) return { turn: null, days: null, approx: false, reason: "" };
+      if (ph === "cur") return { turn: t.cur ? t.cur.turn : null, days: t.cur ? t.cur.days : null, approx: false, reason: t.curReason };
+      if (t.prev) return { turn: t.prev.turn, days: t.prev.days, approx: true, reason: "" };
+      return { turn: null, days: null, approx: false, reason: t.prevReason };
     };
-    const arAvg = avgBal("ar"), invAvg = avgBal("inventory"), apAvg = avgBal("ap");
+    const arT = pickT(turnoverData(pack, "ar", { approx: !!opts.approx }));
+    const invT = pickT(turnoverData(pack, "inventory", { approx: !!opts.approx }));
+    const apT = pickT(turnoverData(pack, "ap", { approx: !!opts.approx }));
     return {
-      rev: rev, np: np, npp: npp, eq: eq, ast: ast, ocf: sv(pack, "cf", "ocf", ph),
-      gm: (rev && cost != null) ? (rev - cost) / rev : null,
-      om: dv(op, rev), nm: dv(np, rev), roe: dv(npp, eq), roa: dv(np, ast),
+      rev: rev, revTotal: revTotal, np: np, npp: npp, eq: eqp, eqp: eqp, eqt: eqt, ast: ast,
+      ocf: mval(pack, "cf.ocf", ph),
+      gm: (rev != null && cost != null) ? (rev - cost) / rev : null,
+      om: dv(op, rev), nm: dv(np, rev), nmParent: dv(npp, rev),
+      roe: roe, roeReason: roeReason, roeMixed: roeMixed, roa: dv(np, ast),
       expR: dv(exp, rev), taxR: (tp && np != null) ? (tp - np) / tp : null,
       lev: dv(lia, ast), cr: dv(ca, cl),
       qr: (ca != null && inv != null && cl) ? (ca - inv) / cl : null,
       cashR: dv(cash, cl),
-      ndEq: (eq && (debt || cash != null)) ? (debt - (cash || 0)) / eq : null,
+      ndEq: (eqp && (debt || cash != null)) ? (debt - (cash || 0)) / eqp : null,
       debtA: dv(debt, ast),
-      arTurn: dv(rev, arAvg), arDays: arAvg && rev ? 365 / (rev / arAvg) : null,
-      invTurn: dv(cost, invAvg), invDays: invAvg && cost ? 365 / (cost / invAvg) : null,
-      apTurn: dv(cost, apAvg), apDays: apAvg && cost ? 365 / (cost / apAvg) : null
+      arTurn: arT.turn, arDays: arT.days, arApprox: arT.approx, arTurnReason: arT.reason,
+      invTurn: invT.turn, invDays: invT.days, invApprox: invT.approx, invTurnReason: invT.reason,
+      apTurn: apT.turn, apDays: apT.days, apApprox: apT.approx, apTurnReason: apT.reason
     };
   }
 
@@ -388,67 +592,89 @@
         + '<p class="hero-p">杜邦分析、盈利能力与发展能力都依赖利润表；没有利润表时只剩偿债能力可看，这里不硬算。</p></div>';
       return;
     }
+    const approx = !!S.approx;
     const d = dupont(p);
     let h = '<div class="task-head fin-head">'
       + '<div class="th-meta"><span class="th-no">财务数据分析</span>'
       + '<span class="th-sub">' + esc(p.company.short || p.company.name) + " · " + esc(p.report.title) + "</span></div>"
       + '<h1 class="th-q">' + esc(p.company.name) + "</h1>"
-      + '<div class="th-why">全部由这份年报的三表数字直接计算，每张表都写明「怎么算」；口径差异与取数限制单独标注。</div>'
+      + '<div class="th-why">全部由这份年报的三表数字直接计算，每张表都写明「怎么算」；每个指标绑定明确字段，缺字段显示「—」，不做静默替换。</div>'
       + '<div class="th-scope">◈ ' + (p.periods ? p.periods.cur + " / " + p.periods.prev : "本期 / 上期")
       + "　·　合并口径　·　人民币千元</div></div>";
 
+    /* 口径条：本页用到的核心字段，点任一指标看「怎么算 / 取了哪一行」 */
+    h += '<div class="fin-cal"><span class="fin-cal-t">本页取数字段</span>'
+      + metricChip(p, "is.rev") + metricChip(p, "is.rev_total")
+      + metricChip(p, "is.np_parent") + metricChip(p, "is.net_profit")
+      + metricChip(p, "bs.equity_parent")
+      + '<em>点指标看「怎么算」与「取了哪一行」；缺字段的指标显示「—」，不会用其他字段静默替代。</em></div>';
+
     /* ---------- 杜邦分析 ---------- */
     h += '<section class="fin-card"><div class="fin-h"><h2>杜邦分析</h2>'
-      + '<span>ROE = 净利率 × 总资产周转率 × 权益乘数</span></div>';
-    if (!d.cur) {
-      h += '<div class="dt-miss">缺少营业收入、归母净利润、总资产或归母权益，无法分解。</div>';
+      + '<span>期末权益口径 ROE = 净利率 × 总资产周转率 × 权益乘数</span></div>';
+    if (!d.cur || d.cur.missing) {
+      h += '<div class="dt-miss">' + esc(dupontMissingText(d.cur || d.prev || {})) + "</div>";
     } else {
-      const c = d.cur, q = d.prev;
+      const c = d.cur, q = (d.prev && !d.prev.missing) ? d.prev : null;
       const eff = q ? [
         (c.m - q.m) * q.t * q.l,
         c.m * (c.t - q.t) * q.l,
         c.m * c.t * (c.l - q.l)
       ] : null;
       const facts = [
-        ["净利率（归母）", pct(c.m), q && q.m != null ? pct(q.m) : "—",
-         q ? pp(c.m - q.m) : "—", eff ? pp(eff[0]) : "—", "归母净利润 / 营业收入"],
+        ["净利率（" + c.npLabel + " / 营业收入）", pct(c.m), q ? pct(q.m) : "—",
+         q ? pp(c.m - q.m) : "—", eff ? pp(eff[0]) : "—",
+         c.npLabel + " ÷ 营业收入（利润表「营业收入」行）", c.npKey, "is.rev"],
         ["总资产周转率", c.t.toFixed(2) + "×", q ? q.t.toFixed(2) + "×" : "—",
-         q ? (c.t - q.t).toFixed(2) + "×" : "—", eff ? pp(eff[1]) : "—", "营业收入 / 期末总资产"],
+         q ? (c.t - q.t).toFixed(2) + "×" : "—", eff ? pp(eff[1]) : "—",
+         "营业收入（利润表「营业收入」行） ÷ 期末总资产", "is.rev", "bs.assets_total"],
         ["权益乘数", c.l.toFixed(2) + "×", q ? q.l.toFixed(2) + "×" : "—",
-         q ? (c.l - q.l).toFixed(2) + "×" : "—", eff ? pp(eff[2]) : "—", "期末总资产 / 期末归母权益"]
+         q ? (c.l - q.l).toFixed(2) + "×" : "—", eff ? pp(eff[2]) : "—",
+         "期末总资产 ÷ " + c.eqLabel, "bs.assets_total", c.eqKey]
       ];
-      h += '<div class="dup-hero"><div class="dup-k">ROE（归母净利润 / 期末归母权益）</div>'
+      h += '<div class="dup-hero"><div class="dup-k">' + esc(c.roeLabel) + '</div>'
         + '<div class="dup-v">' + pct(c.roe) + "</div>"
         + '<div class="dup-sub">上期 ' + (q ? pct(q.roe) : "—")
-        + (q ? "　" + pp(c.roe - q.roe) : "") + "</div></div>"
+        + (q ? "　" + pp(c.roe - q.roe) : "") + "</div>"
+        + (c.notes.length ? '<div class="dup-warn">' + c.notes.map(esc).join("；") + "</div>" : "")
+        + '</div>'
         + '<div class="dup-facts">' + facts.map(function (f) {
-            return '<div class="dup-fact"><div class="df-k">' + f[0] + "</div>"
+            return '<div class="dup-fact"><div class="df-k">' + esc(f[0]) + "</div>"
               + '<div class="df-v">' + f[1] + "</div>"
               + '<div class="df-s">上期 ' + f[2] + "　" + f[3] + "</div>"
               + '<div class="df-i">对 ROE 影响 ' + f[4] + "</div>"
-              + '<div class="df-f">' + f[5] + "</div></div>";
+              + '<button class="df-f m-link" data-metric="' + esc(f[6]) + '" data-metric2="' + esc(f[7])
+              + '" data-formula="' + esc(f[5]) + '">' + esc(f[5]) + "</button></div>";
           }).join("") + "</div>";
 
       const sk = dupontChart(p);
       if (sk) {
         h += '<div class="fin-sub">利润是怎么一层层剩下的</div><div class="sk-wrap">' + sk + "</div>";
       }
-      h += '<div class="fin-note">带宽度＝金额，从营业总收入到归母净利润逐层扣减；'
+      h += '<div class="fin-note">带宽度＝金额，从营业总收入到归母净利润逐层扣减（缺归母净利润时不画最后一段）；'
         + "最右一段的宽度就是净利率。ROE 是比率，不按面积缩放，比率见上方三张因子卡。"
-        + "用期末余额计算（年报只给两期，无法取平均余额），与券商常用的平均余额口径会有差异。</div>";
+        + "ROE 为期末权益口径：分子分母同口径成对取数；年报只给两期，取不到平均权益，与加权平均 ROE 会有差异。</div>";
     }
     h += "</section>";
 
     /* ---------- 盈利能力 / 偿债能力 / 发展能力 ---------- */
-    const c1 = finRatios(p, "cur"), c0 = finRatios(p, "prev");
+    const c1 = finRatios(p, "cur", { approx: approx }), c0 = finRatios(p, "prev", { approx: approx });
     const rate = function (v) { return v == null ? "—" : pct(v); };
     const times = function (v) { return v == null ? "—" : v.toFixed(2) + "×"; };
     const dpp = function (a, b) { return (a == null || b == null) ? "—" : pp(a - b); };
     const dx = function (a, b) { return (a == null || b == null) ? "—" : (a - b >= 0 ? "+" : "") + (a - b).toFixed(2) + "×"; };
-    const rowHtml = function (label, a, b, fmt, dlt, formula) {
-      return '<tr><td class="fin-name"><b>' + label + "</b></td>"
+    const rowHtml = function (label, a, b, fmt, dlt, formula, mid, mid2, bNote, bApprox) {
+      const name = mid
+        ? '<button class="m-link m-name" data-metric="' + esc(mid) + '"'
+          + (mid2 ? ' data-metric2="' + esc(mid2) + '"' : '')
+          + ' data-formula="' + esc(formula) + '"><b>' + esc(label) + "</b></button>"
+        : "<b>" + esc(label) + "</b>";
+      const bCell = b == null
+        ? '<span class="nil">—</span>' + (bNote ? '<em class="cell-note">' + esc(bNote) + "</em>" : "")
+        : fmt(b) + (bApprox ? '<em class="cell-note">近似</em>' : "");
+      return '<tr><td class="fin-name">' + name + "</td>"
         + '<td class="n">' + fmt(a) + "</td>"
-        + '<td class="n muted">' + fmt(b) + "</td>"
+        + '<td class="n muted">' + bCell + "</td>"
         + '<td class="n">' + dlt(a, b) + "</td>"
         + '<td class="f">' + esc(formula) + "</td></tr>";
     };
@@ -459,29 +685,34 @@
         + '<div class="fin-note">' + note + "</div></section>";
     };
 
+    const roeNote = (c1.roe == null ? "本期 ROE 未计算：" + c1.roeReason + "。"
+      + (c1.roeMixed != null ? "（合并口径参考：净利润 / 期末股东权益合计 = " + pct(c1.roeMixed) + "，非归母口径，不替代归母 ROE。）" : "")
+      : "") + (c0.roe == null && c0.roeReason ? "上期 ROE 未计算：" + c0.roeReason + "。" : "");
     h += finCard("盈利能力分析", "收入、成本、费用如何落到利润率与回报率",
-      [rowHtml("毛利率", c1.gm, c0.gm, rate, dpp, "（营业收入 − 营业成本）/ 营业收入"),
-       rowHtml("营业利润率", c1.om, c0.om, rate, dpp, "营业利润 / 营业收入"),
-       rowHtml("净利率", c1.nm, c0.nm, rate, dpp, "净利润 / 营业收入"),
-       rowHtml("ROE（归母）", c1.roe, c0.roe, rate, dpp, "归母净利润 / 期末归母权益"),
-       rowHtml("ROA", c1.roa, c0.roa, rate, dpp, "净利润 / 期末总资产"),
-       rowHtml("三项费用率", c1.expR, c0.expR, rate, dpp, "（销售 + 管理 + 研发费用）/ 营业收入"),
-       rowHtml("有效税率", c1.taxR, c0.taxR, rate, dpp, "（利润总额 − 净利润）/ 利润总额")],
-      "毛利率与净利率的分母都是营业收入；净利率与 ROE 用归母口径，其余用合并净利润。"
+      [rowHtml("毛利率", c1.gm, c0.gm, rate, dpp, "（营业收入 − 营业成本）/ 营业收入", "is.rev", "is.cost"),
+       rowHtml("营业利润率", c1.om, c0.om, rate, dpp, "营业利润 / 营业收入", "is.op_profit", "is.rev"),
+       rowHtml("净利率（合并口径）", c1.nm, c0.nm, rate, dpp, "净利润 / 营业收入", "is.net_profit", "is.rev"),
+       rowHtml("ROE（期末权益口径）", c1.roe, c0.roe, rate, dpp, "归母净利润 / 期末归母权益", "is.np_parent", "bs.equity_parent"),
+       rowHtml("ROA", c1.roa, c0.roa, rate, dpp, "净利润 / 期末总资产", "is.net_profit", "bs.assets_total"),
+       rowHtml("三项费用率", c1.expR, c0.expR, rate, dpp, "（销售 + 管理 + 研发费用）/ 营业收入", "is.selling", "is.rev"),
+       rowHtml("有效税率", c1.taxR, c0.taxR, rate, dpp, "（利润总额 − 净利润）/ 利润总额", "is.total_profit", "is.net_profit")],
+      "毛利率与净利率的分母都是营业收入（利润表「营业收入」行，不是营业总收入）；净利率与 ROA 用合并净利润；"
+      + "ROE 用归母净利润 / 期末归母权益，两者成对检查，缺任一字段就不计算归母口径 ROE。"
+      + roeNote
       + "费用率只含销售、管理、研发三项：财务费用常为净收益（利息收入大于支出），并入会低估费用率，"
       + "且部分年报以负数填列费用，这里统一取绝对值后再相加。有效税率用利润总额与净利润的差额反推，"
       + "不直接取所得税费用，避免费用正负号口径不同导致符号出错。");
 
     h += finCard("偿债能力分析", "短期与长期偿债压力，看的是结构而不是规模",
-      [rowHtml("资产负债率", c1.lev, c0.lev, rate, dpp, "负债合计 / 资产总计"),
-       rowHtml("流动比率", c1.cr, c0.cr, times, dx, "流动资产 / 流动负债"),
-       rowHtml("速动比率", c1.qr, c0.qr, times, dx, "（流动资产 − 存货）/ 流动负债"),
-       rowHtml("现金比率", c1.cashR, c0.cashR, times, dx, "货币资金 / 流动负债"),
-       rowHtml("净负债 / 归母权益", c1.ndEq, c0.ndEq, rate, dpp, "（有息负债 − 货币资金）/ 期末归母权益"),
-       rowHtml("有息负债 / 总资产", c1.debtA, c0.debtA, rate, dpp, "有息负债 / 期末总资产")],
+      [rowHtml("资产负债率", c1.lev, c0.lev, rate, dpp, "负债合计 / 资产总计", "bs.liab_total", "bs.assets_total"),
+       rowHtml("流动比率", c1.cr, c0.cr, times, dx, "流动资产 / 流动负债", "bs.cur_a_total", "bs.cur_l_total"),
+       rowHtml("速动比率", c1.qr, c0.qr, times, dx, "（流动资产 − 存货）/ 流动负债", "bs.inventory", "bs.cur_l_total"),
+       rowHtml("现金比率", c1.cashR, c0.cashR, times, dx, "货币资金 / 流动负债", "bs.cash", "bs.cur_l_total"),
+       rowHtml("净负债 / 归母权益", c1.ndEq, c0.ndEq, rate, dpp, "（有息负债 − 货币资金）/ 期末归母权益", "bs.equity_parent", "bs.st_loan"),
+       rowHtml("有息负债 / 总资产", c1.debtA, c0.debtA, rate, dpp, "有息负债 / 期末总资产", "bs.st_loan", "bs.assets_total")],
       "全部用期末余额计算：年报只给两期，取不到平均余额，与用平均数算的比率会有偏差。"
       + "有息负债 = 短期借款 + 长期借款 + 应付债券 + 租赁负债 + 一年内到期的非流动负债；"
-      + "净负债为负表示账上现金多于有息负债。");
+      + "净负债为负表示账上现金多于有息负债；归母权益缺失时该比率显示「—」。");
 
     const days = function (v) { return v == null ? "—" : v.toFixed(1) + " 天"; };
     const ddays = function (a, b) {
@@ -489,20 +720,33 @@
       const d = a - b;
       return (d >= 0 ? "+" : "(") + Math.abs(d).toFixed(1) + (d >= 0 ? " 天" : " 天)");
     };
-    h += finCard("营运能力分析", "钱转得快不快：应收看回款、存货看销售、应付看占款",
-      [rowHtml("应收账款周转率", c1.arTurn, c0.arTurn, times, dx, "营业收入 / 平均应收账款"),
-       rowHtml("应收账款周转天数", c1.arDays, c0.arDays, days, ddays, "365 / 应收账款周转率"),
-       rowHtml("存货周转率", c1.invTurn, c0.invTurn, times, dx, "营业成本 / 平均存货"),
-       rowHtml("存货周转天数", c1.invDays, c0.invDays, days, ddays, "365 / 存货周转率"),
-       rowHtml("应付账款周转率", c1.apTurn, c0.apTurn, times, dx, "营业成本 / 平均应付账款"),
-       rowHtml("应付账款周转天数", c1.apDays, c0.apDays, days, ddays, "365 / 应付账款周转率")],
-      "平均余额 =（本期期末 + 上期期末）/ 2。年报只给两期，取不到真正的期初余额，"
-      + "因此上期周转率也用同一平均余额近似；应收/应付用净额口径，存货用账面价值口径。"
-      + "应收天数拉长而收入增速没跟上，通常意味着信用政策放松或回款变慢；存货天数拉长要区分备货与滞销。");
+    const turnNote = approx
+      ? "近似模式：上期周转用 2022 年末单点余额替代平均余额，结果单独标注「近似」，不能与标准结果混用。"
+      : "标准模式：上期周转需要 2021 年末余额，本年报只列两期，因此上期周转率与周转天数不计算，也不展示「改善／恶化」。";
+    const turnRows = [
+      rowHtml("应收账款周转率", c1.arTurn, c0.arTurn, times, dx, "营业收入（利润表「营业收入」行）/ 平均应收账款", "bs.ar", "is.rev", c0.arTurnReason, c0.arApprox),
+      rowHtml("应收账款周转天数", c1.arDays, c0.arDays, days, ddays, "365 / 应收账款周转率", "bs.ar", "is.rev", c0.arTurnReason, c0.arApprox),
+      rowHtml("存货周转率", c1.invTurn, c0.invTurn, times, dx, "营业成本 / 平均存货", "bs.inventory", "is.cost", c0.invTurnReason, c0.invApprox),
+      rowHtml("存货周转天数", c1.invDays, c0.invDays, days, ddays, "365 / 存货周转率", "bs.inventory", "is.cost", c0.invTurnReason, c0.invApprox),
+      rowHtml("应付账款周转率", c1.apTurn, c0.apTurn, times, dx, "营业成本 / 平均应付账款", "bs.ap", "is.cost", c0.apTurnReason, c0.apApprox),
+      rowHtml("应付账款周转天数", c1.apDays, c0.apDays, days, ddays, "365 / 应付账款周转率", "bs.ap", "is.cost", c0.apTurnReason, c0.apApprox)
+    ];
+    h += '<section class="fin-card"><div class="fin-h"><h2>营运能力分析</h2>'
+      + '<span>' + (approx ? "近似模式 · 上期用期末单点替代" : "标准模式 · 缺上期数据不计算") + "</span></div>"
+      + '<div class="approx-bar"><button class="btn tiny approx-toggle' + (approx ? " on" : "") + '" data-approx="1">'
+      + (approx ? "切回标准模式" : "开启近似模式（上期用期末单点，单独标注）") + "</button>"
+      + '<span>平均余额 =（上期末 + 本期末）/ 2；本期可计算，上期缺 2021 年末余额。</span></div>'
+      + '<table class="fin-tbl ratio-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th>'
+      + '<th class="n">变动</th><th class="f">怎么算</th></tr></thead><tbody>' + turnRows.join("") + "</tbody></table>"
+      + '<div class="fin-note">' + turnNote
+      + " 应收/应付用净额口径，存货用账面价值口径。周转天数变化需要结合收入增速、收现比与账龄判断，单看天数不能确认信用政策变化。</div></section>";
 
-    const growRow = function (label, a, b, formula) {
+    const growRow = function (label, a, b, formula, mid) {
       const g = (a == null || b == null || b === 0) ? null : a / b - 1;
-      return '<tr><td class="fin-name"><b>' + label + "</b></td>"
+      const name = mid
+        ? '<button class="m-link m-name" data-metric="' + esc(mid) + '" data-formula="' + esc(formula) + '"><b>' + esc(label) + "</b></button>"
+        : "<b>" + esc(label) + "</b>";
+      return "<tr><td class=\"fin-name\">" + name + "</td>"
         + '<td class="n">' + (a == null ? "—" : fmtQian(a)) + "</td>"
         + '<td class="n muted">' + (b == null ? "—" : fmtQian(b)) + "</td>"
         + '<td class="n">' + (g == null ? "—" : pct(g)) + "</td>"
@@ -512,21 +756,21 @@
       + "<span>两期报表能算的只有同比，看不出三年趋势</span></div>"
       + '<table class="fin-tbl ratio-tbl"><thead><tr><th>项目</th><th class="n">本期（千元）</th>'
       + '<th class="n">上期（千元）</th><th class="n">增速</th><th class="f">怎么算</th></tr></thead><tbody>'
-      + growRow("营业收入", c1.rev, c0.rev, "本期 / 上期 − 1")
-      + growRow("归母净利润", c1.npp, c0.npp, "本期 / 上期 − 1")
-      + growRow("净利润", c1.np, c0.np, "本期 / 上期 − 1")
-      + growRow("总资产", c1.ast, c0.ast, "期末 / 上期末 − 1")
-      + growRow("归母权益", c1.eq, c0.eq, "期末 / 上期末 − 1")
-      + growRow("经营现金流净额", c1.ocf, c0.ocf, "本期 / 上期 − 1")
+      + growRow("营业收入", c1.rev, c0.rev, "本期 / 上期 − 1", "is.rev")
+      + growRow("归母净利润", c1.npp, c0.npp, "本期 / 上期 − 1", "is.np_parent")
+      + growRow("净利润", c1.np, c0.np, "本期 / 上期 − 1", "is.net_profit")
+      + growRow("总资产", c1.ast, c0.ast, "期末 / 上期末 − 1", "bs.assets_total")
+      + growRow("归母权益", c1.eq, c0.eq, "期末 / 上期末 − 1", "bs.equity_parent")
+      + growRow("经营现金流净额", c1.ocf, c0.ocf, "本期 / 上期 − 1", "cf.ocf")
       + "</tbody></table>"
       + '<div class="fin-note">只有本期与上期两个观测值，算不出三年复合增速，也不做趋势外推。'
-      + "增速为负时用括号表示。利润增速高于收入增速，说明利润率或税率在变化，"
-      + "具体来自哪一项，回到上面「盈利能力分析」逐项对照。</div></section>";
+      + "增速为负时用括号表示。归母净利润与净利润是两个字段，缺哪个字段对应行就显示「—」，不互相替代。"
+      + "利润增速高于收入增速只说明利润率或税率在变化，具体来自哪一项要回到「盈利能力分析」逐项对照。</div></section>";
 
     /* ---------- 现金流结构 ---------- */
     const ocf = sv(p, "cf", "ocf"), icf = sv(p, "cf", "icf"), fcf = sv(p, "cf", "fcf");
     const capex = sv(p, "cf", "capex"), netInc = sv(p, "cf", "cash_net_inc");
-    const npf = firstOf(p, "is", ["np_parent", "net_profit"]);
+    const npf = mval(p, "is.net_profit");
     h += '<section class="fin-card"><div class="fin-h"><h2>现金流结构</h2>'
       + '<span>经营 / 投资 / 筹资 三块净额，加自由现金流与净现比</span></div>';
     if (ocf == null && icf == null && fcf == null) {
@@ -548,13 +792,14 @@
           + '<div class="cf-v">' + (v == null ? "—" : fmtQian(v)) + "</div>"
           + '<div class="cf-s">' + esc(it[2]) + "</div></div>";
       }).join("") + "</div>"
-        + '<div class="cf-ratio"><b>净现比</b>'
+        + '<div class="cf-ratio"><b>净现比（经营净额 / 净利润）</b>'
         + (ratio == null ? "—" : ratio.toFixed(2) + "×")
         + '<span>' + (ratio == null ? "缺经营现金流或净利润"
-          : ratio >= 1 ? "经营现金流覆盖净利润，利润有现金支撑"
-          : ratio > 0 ? "经营现金流低于净利润，需看应收与存货占用了多少"
+          : ratio >= 1 ? "经营现金流覆盖合并净利润"
+          : ratio > 0 ? "经营现金流低于合并净利润，需看应收与存货占用了多少"
           : "经营现金流为负，利润没有转化为现金") + "</span></div>"
-        + '<div class="fin-note">自由现金流 = 经营活动净额 − 购建长期资产支付的现金，未扣利息与税，与投行的 FCFF 口径不同。</div>';
+        + '<div class="fin-note">自由现金流 = 经营活动净额 − 购建长期资产支付的现金，未扣利息与税，与投行的 FCFF 口径不同。'
+        + "净现比用合并净利润（含少数股东损益）作分母，不用归母净利润；需要归母口径时请自行对照，不能混用。</div>";
     }
     h += "</section>";
 
@@ -567,8 +812,11 @@
     const comparable = cal.every(function (c) { return c.ok; });
     const two = packs.length === 2;
     const names = packs.map(cmpName);
+    const approx = !!S.approx;
     const D = packs.map(dupont);
-    const R = packs.map(function (p) { return { cur: finRatios(p, "cur"), prev: finRatios(p, "prev") }; });
+    const R = packs.map(function (p) {
+      return { cur: finRatios(p, "cur", { approx: approx }), prev: finRatios(p, "prev", { approx: approx }) };
+    });
     const rate = function (v) { return v == null || !isFinite(v) ? "—" : pct(v); };
     const times = function (v) { return v == null || !isFinite(v) ? "—" : v.toFixed(2) + "×"; };
     const amt = function (v) { return v == null || !isFinite(v) ? "—" : fmtQian(v); };
@@ -597,8 +845,11 @@
         + (two ? '<th class="n fin-vs">vs ①−②</th>' : "")
         + '<th class="f">' + last + "</th></tr></thead>";
     };
-    const cmpRow = function (label, vals, subs, fmt, dfmt, formula) {
-      return '<tr><td class="fin-name"><b>' + esc(label) + "</b></td>"
+    const cmpRow = function (label, vals, subs, fmt, dfmt, formula, mid) {
+      const name = mid
+        ? '<button class="m-link m-name" data-metric="' + esc(mid) + '" data-formula="' + esc(formula) + '"><b>' + esc(label) + "</b></button>"
+        : "<b>" + esc(label) + "</b>";
+      return '<tr><td class="fin-name">' + name + "</td>"
         + vals.map(function (v, i) {
             return '<td class="n">' + fmt(v) + (subs && subs[i] ? "<em>" + subs[i] + "</em>" : "") + "</td>";
           }).join("")
@@ -613,6 +864,7 @@
       + '<span class="th-sub">' + packs.length + " 份公司包 · 同一套公式复算</span></div>"
       + '<h1 class="th-q">' + names.map(esc).join("　·　") + "</h1>"
       + '<div class="th-why">杜邦、盈利、偿债、发展、现金流都用同一套公式与同一单位计算；'
+      + "每个指标绑定明确字段，缺字段显示「—」，不做静默替换。点指标名看「怎么算」与「取了哪一行」。"
       + (two ? "末列 vs 给出 ①−② 的差，不排名、不评级。"
         : "三家以上只并排列值，不出两两差，不排名、不评级。") + "</div>"
       + '<div class="cmp-chips">' + cal.map(function (c) {
@@ -627,6 +879,11 @@
           }).join("") + "</div>";
     }
 
+    /* 口径条：并排页核心字段，点任一指标看「怎么算 / 取了哪一行」 */
+    h += '<div class="fin-cal"><span class="fin-cal-t">口径约定</span>'
+      + '<em>营业收入取「营业收入」行（不含利息收入与手续费及佣金收入）；归母净利润取「归属于母公司股东的净利润」行；'
+      + "ROE 为期末权益口径（归母净利润 / 期末归母权益），分子分母成对取数；缺字段显示「—」，不静默替换。</em></div>";
+
     /* 差异速览：只给两家，多选时不做两两差 */
     if (two && comparable && D[0] && D[1] && D[0].cur && D[1].cur) {
       const n0 = esc(names[0]), n1 = esc(names[1]);
@@ -635,45 +892,47 @@
         if (a == null || b == null) return;
         lines.push(label + "：" + n0 + " " + f(a) + "，" + n1 + " " + f(b) + "，差 " + df(a, b) + "。");
       };
-      add("ROE", D[0].cur.roe, D[1].cur.roe, rate, dpp);
-      add("净利率", R[0].cur.nm, R[1].cur.nm, rate, dpp);
+      add("ROE（期末权益口径）", D[0].cur.roe, D[1].cur.roe, rate, dpp);
+      add("净利率（合并口径）", R[0].cur.nm, R[1].cur.nm, rate, dpp);
       add("资产负债率", R[0].cur.lev, R[1].cur.lev, rate, dpp);
       add("营业收入增速", growth(R[0].cur.rev, R[0].prev.rev), growth(R[1].cur.rev, R[1].prev.rev), sg, dpp);
       if (lines.length) {
         h += '<section class="fin-card"><div class="fin-h"><h2>差异速览</h2><span>先看四个差</span></div>'
           + '<div class="cmpd-lead">' + lines.map(function (t) { return "<p>" + t + "</p>"; }).join("") + "</div>"
-          + note("差值都为 ①减②：比率与增速给百分点（pp），倍数给 ×；负值用括号。") + "</section>";
+          + note("差值都为 ①减②：比率与增速给百分点（pp），倍数给 ×；负值用括号。"
+            + "ROE 为期末权益口径，若某家缺归母字段而以合并口径替代，会在下方单独标注。") + "</section>";
       }
     }
 
     /* 杜邦：ROE 与三因子放在同一张表里，列宽天然对齐 */
     h += '<section class="fin-card"><div class="fin-h"><h2>杜邦分析</h2>'
-      + "<span>ROE = 净利率 × 总资产周转率 × 权益乘数</span></div>"
+      + "<span>期末权益口径 ROE = 净利率 × 总资产周转率 × 权益乘数</span></div>"
       + '<div class="fin-scroll"><table class="fin-tbl fin-cmp-tbl ratio-tbl">' + head("因子", "怎么算") + "<tbody>";
-    h += '<tr class="dup-row"><td class="fin-name"><b>ROE</b><em>杜邦拆解结果</em></td>';
+    h += '<tr class="dup-row"><td class="fin-name"><button class="m-link m-name" data-metric="is.np_parent" data-metric2="bs.equity_parent" data-formula="归母净利润 ÷ 期末归母权益"><b>ROE（期末权益口径）</b></button><em>杜邦拆解结果</em></td>';
     h += packs.map(function (p, i) {
       const d = D[i];
-      if (!d || !d.cur) {
-        return '<td class="n"><span class="dup-big">—</span><em>缺利润表、总资产或归母权益</em></td>';
+      if (!d || !d.cur || d.cur.missing) {
+        return '<td class="n"><span class="dup-big">—</span><em>' + esc(dupontMissingText(d && (d.cur || d.prev) || {})) + "</em></td>";
       }
+      const sub = d.cur.substituted ? "替代口径：" + esc(d.cur.notes.join("；")) : "上期 " + (d.prev && !d.prev.missing ? pct(d.prev.roe) : "—");
       return '<td class="n"><span class="dup-big">' + pct(d.cur.roe) + "</span>"
-        + "<em>上期 " + (d.prev ? pct(d.prev.roe) : "—")
-        + (d.prev ? "　" + pp(d.cur.roe - d.prev.roe) : "") + "</em></td>";
+        + "<em>" + sub + "</em></td>";
     }).join("");
     h += (two ? '<td class="n fin-vs">'
-      + (D[0] && D[0].cur && D[1] && D[1].cur ? dpp(D[0].cur.roe, D[1].cur.roe) : "—") + "</td>" : "")
-      + '<td class="f">归母净利润 / 期末归母权益</td></tr>';
-    h += cmpRow("净利率（归母）", D.map(function (d) { return d.cur ? d.cur.m : null; }),
-          D.map(function (d) { return d.prev ? "上期 " + rate(d.prev.m) : "上期 —"; }),
-          rate, dpp, "归母净利润 / 营业收入")
-      + cmpRow("总资产周转率", D.map(function (d) { return d.cur ? d.cur.t : null; }),
-          D.map(function (d) { return d.prev ? "上期 " + times(d.prev.t) : "上期 —"; }),
-          times, dtimes, "营业收入 / 期末总资产")
-      + cmpRow("权益乘数", D.map(function (d) { return d.cur ? d.cur.l : null; }),
-          D.map(function (d) { return d.prev ? "上期 " + times(d.prev.l) : "上期 —"; }),
-          times, dtimes, "期末总资产 / 期末归母权益")
+      + (D[0] && D[0].cur && !D[0].cur.missing && D[1] && D[1].cur && !D[1].cur.missing ? dpp(D[0].cur.roe, D[1].cur.roe) : "—") + "</td>" : "")
+      + '<td class="f">归母净利润 ÷ 期末归母权益</td></tr>';
+    h += cmpRow("净利率（归母）", D.map(function (d) { return d.cur && !d.cur.missing ? d.cur.m : null; }),
+          D.map(function (d) { return d.prev && !d.prev.missing ? "上期 " + rate(d.prev.m) : "上期 —"; }),
+          rate, dpp, "归母净利润 ÷ 营业收入（利润表「营业收入」行）", "is.rev")
+      + cmpRow("总资产周转率", D.map(function (d) { return d.cur && !d.cur.missing ? d.cur.t : null; }),
+          D.map(function (d) { return d.prev && !d.prev.missing ? "上期 " + times(d.prev.t) : "上期 —"; }),
+          times, dtimes, "营业收入 ÷ 期末总资产", "bs.assets_total")
+      + cmpRow("权益乘数", D.map(function (d) { return d.cur && !d.cur.missing ? d.cur.l : null; }),
+          D.map(function (d) { return d.prev && !d.prev.missing ? "上期 " + times(d.prev.l) : "上期 —"; }),
+          times, dtimes, "期末总资产 ÷ 期末归母权益", "bs.equity_parent")
       + "</tbody></table></div>"
       + note("ROE 用期末归母权益；年报只给两期，取不到平均余额，与券商常用的平均余额口径会有差异。"
+        + "归母净利润与归母权益成对检查：任一项缺失时不计算归母口径 ROE，若用合并口径替代会在数值下方标注「非归母口径」。"
         + (two ? "上期为各家自己的上年数，vs 只比较本期两家之差。"
           : "上期为各家自己的上年数；三家以上只并排列值。"));
 
@@ -690,21 +949,21 @@
 
     /* 盈利 / 偿债 */
     const PROFIT = [
-      ["毛利率", "gm", "rate", "（营业收入 − 营业成本）/ 营业收入"],
-      ["营业利润率", "om", "rate", "营业利润 / 营业收入"],
-      ["净利率", "nm", "rate", "净利润 / 营业收入"],
-      ["ROE（归母）", "roe", "rate", "归母净利润 / 期末归母权益"],
-      ["ROA", "roa", "rate", "净利润 / 期末总资产"],
-      ["三项费用率", "expR", "rate", "（销售 + 管理 + 研发费用）/ 营业收入"],
-      ["有效税率", "taxR", "rate", "（利润总额 − 净利润）/ 利润总额"]
+      ["毛利率", "gm", "rate", "（营业收入 − 营业成本）÷ 营业收入", "is.rev"],
+      ["营业利润率", "om", "rate", "营业利润 ÷ 营业收入", "is.op_profit"],
+      ["净利率（合并口径）", "nm", "rate", "净利润 ÷ 营业收入", "is.net_profit"],
+      ["ROE（期末权益口径）", "roe", "rate", "归母净利润 ÷ 期末归母权益", "is.np_parent"],
+      ["ROA", "roa", "rate", "净利润 ÷ 期末总资产", "is.net_profit"],
+      ["三项费用率", "expR", "rate", "（销售 + 管理 + 研发费用）÷ 营业收入", "is.selling"],
+      ["有效税率", "taxR", "rate", "（利润总额 − 净利润）÷ 利润总额", "is.total_profit"]
     ];
     const SOLV = [
-      ["资产负债率", "lev", "rate", "负债合计 / 资产总计"],
-      ["流动比率", "cr", "times", "流动资产 / 流动负债"],
-      ["速动比率", "qr", "times", "（流动资产 − 存货）/ 流动负债"],
-      ["现金比率", "cashR", "times", "货币资金 / 流动负债"],
-      ["净负债 / 归母权益", "ndEq", "rate", "（有息负债 − 货币资金）/ 期末归母权益"],
-      ["有息负债 / 总资产", "debtA", "rate", "有息负债 / 期末总资产"]
+      ["资产负债率", "lev", "rate", "负债合计 ÷ 资产总计", "bs.liab_total"],
+      ["流动比率", "cr", "times", "流动资产 ÷ 流动负债", "bs.cur_a_total"],
+      ["速动比率", "qr", "times", "（流动资产 − 存货）÷ 流动负债", "bs.inventory"],
+      ["现金比率", "cashR", "times", "货币资金 ÷ 流动负债", "bs.cash"],
+      ["净负债 / 归母权益", "ndEq", "rate", "（有息负债 − 货币资金）÷ 期末归母权益", "bs.equity_parent"],
+      ["有息负债 / 总资产", "debtA", "rate", "有息负债 ÷ 期末总资产", "bs.st_loan"]
     ];
     const ratioCard = function (title, sub, defs, tail) {
       return '<section class="fin-card"><div class="fin-h"><h2>' + title + "</h2><span>" + sub + "</span></div>"
@@ -712,19 +971,25 @@
         + defs.map(function (x) {
             const f = x[2] === "rate" ? rate : times;
             const df = x[2] === "rate" ? dpp : dtimes;
-            return cmpRow(x[0], R.map(function (r) { return r.cur[x[1]]; }),
-              R.map(function (r) { return "上期 " + f(r.prev[x[1]]); }), f, df, x[3]);
+            const subs = R.map(function (r) {
+              const pv = r.prev[x[1]];
+              if (pv != null) return "上期 " + f(pv);
+              if (x[1] === "roe" && r.prev.roeReason) return "上期 —（" + esc(r.prev.roeReason) + "）";
+              return "上期 —";
+            });
+            return cmpRow(x[0], R.map(function (r) { return r.cur[x[1]]; }), subs, f, df, x[3], x[4]);
           }).join("")
         + "</tbody></table></div>" + note(tail) + "</section>";
     };
     h += ratioCard("盈利能力分析", "同一公式 · 本期与上期并排", PROFIT,
-      "毛利率与净利率的分母都是营业收入；净利率与 ROE 用归母口径，其余用合并净利润。"
+      "毛利率与净利率的分母都是营业收入（利润表「营业收入」行，不是营业总收入）；净利率（合并口径）、ROA 用合并净利润；"
+      + "ROE 用归母净利润 ÷ 期末归母权益，分子分母成对检查，缺任一字段就不计算归母口径 ROE。"
       + "费用率只含销售、管理、研发三项，成本与费用取绝对值后再算，避免各家正负号约定不同。");
     h += ratioCard("偿债能力分析", "短期与长期偿债压力，看结构而不是规模", SOLV,
       "全部用期末余额计算，取不到平均余额；有息负债 = 短期借款 + 长期借款 + 应付债券 + 租赁负债 + 一年内到期的非流动负债。"
-      + "净负债为负表示账上现金多于有息负债。" + (two ? "差值为 ①减②。" : ""));
+      + "净负债为负表示账上现金多于有息负债；归母权益缺失时该比率显示「—」。" + (two ? "差值为 ①减②。" : ""));
 
-    /* 营运能力：周转率用 ×，周转天数用「天」，差值单位跟着指标走 */
+    /* 营运能力：周转率用 ×，周转天数用「天」，缺上期数据不计算，近似模式单独标注 */
     const dayFmt = function (v) { return v == null ? "—" : v.toFixed(1) + " 天"; };
     const dDays = function (a, b) {
       if (a == null || b == null) return "—";
@@ -732,31 +997,42 @@
       return (d >= 0 ? "+" : "(") + Math.abs(d).toFixed(1) + (d >= 0 ? " 天" : " 天)");
     };
     const OPER = [
-      ["应收账款周转率", "arTurn", "times", "营业收入 / 平均应收账款"],
-      ["应收账款周转天数", "arDays", "days", "365 / 应收账款周转率"],
-      ["存货周转率", "invTurn", "times", "营业成本 / 平均存货"],
-      ["存货周转天数", "invDays", "days", "365 / 存货周转率"],
-      ["应付账款周转率", "apTurn", "times", "营业成本 / 平均应付账款"],
-      ["应付账款周转天数", "apDays", "days", "365 / 应付账款周转率"]
+      ["应收账款周转率", "arTurn", "ar", "times", "营业收入 ÷ 平均应收账款", "bs.ar"],
+      ["应收账款周转天数", "arDays", "ar", "days", "365 ÷ 应收账款周转率", "bs.ar"],
+      ["存货周转率", "invTurn", "inv", "times", "营业成本 ÷ 平均存货", "bs.inventory"],
+      ["存货周转天数", "invDays", "inv", "days", "365 ÷ 存货周转率", "bs.inventory"],
+      ["应付账款周转率", "apTurn", "ap", "times", "营业成本 ÷ 平均应付账款", "bs.ap"],
+      ["应付账款周转天数", "apDays", "ap", "days", "365 ÷ 应付账款周转率", "bs.ap"]
     ];
+    const opSub = function (r, key, grp, fmt) {
+      const pv = r.prev[key];
+      if (pv != null) return "上期 " + fmt(pv) + (r.prev[grp + "Approx"] ? " · 近似" : "");
+      return "上期 —（" + esc(r.prev[grp + "TurnReason"] || "缺数据，未计算") + "）";
+    };
     h += '<section class="fin-card"><div class="fin-h"><h2>营运能力分析</h2>'
-      + "<span>应收看回款 · 存货看销售 · 应付看占款</span></div>"
+      + '<span>' + (approx ? "近似模式 · 上期用期末单点替代" : "标准模式 · 缺上期数据不计算") + "</span></div>"
+      + '<div class="approx-bar"><button class="btn tiny approx-toggle' + (approx ? " on" : "") + '" data-approx="1">'
+      + (approx ? "切回标准模式" : "开启近似模式（上期用期末单点，单独标注）") + "</button>"
+      + '<span>平均余额 =（上期末 + 本期末）÷ 2；本期可计算，上期缺 2021 年末余额，标准模式不计算、不判断「改善／恶化」。</span></div>'
       + '<div class="fin-scroll"><table class="fin-tbl fin-cmp-tbl ratio-tbl">' + head("指标", "怎么算") + "<tbody>"
       + OPER.map(function (x) {
-          const isDay = x[2] === "days";
+          const isDay = x[3] === "days";
           const f = isDay ? dayFmt : times;
           const df = isDay ? dDays : dtimes;
-          return cmpRow(x[0], R.map(function (r) { return r.cur[x[1]]; }),
-            R.map(function (r) { return "上期 " + f(r.prev[x[1]]); }), f, df, x[3]);
+          const subs = R.map(function (r) { return opSub(r, x[1], x[2], f); });
+          return cmpRow(x[0], R.map(function (r) { return r.cur[x[1]]; }), subs, f, df, x[4], x[5]);
         }).join("")
       + "</tbody></table></div>"
-      + note("平均余额 =（本期期末 + 上期期末）/ 2，年报只给两期，上期周转率用同一平均余额近似。"
-        + "天数越短周转越快；两家口径一致才可直接比，差值为 ①减②，天数差给「天」、倍数差给 ×。") + "</section>";
+      + note((approx
+        ? "近似模式：上期周转用 2022 年末单点余额替代平均余额，结果单独标注「近似」，不能与标准结果混用。"
+        : "标准模式：上期周转需要 2021 年末余额，本年报只列两期，因此上期周转率与周转天数不计算，也不展示「改善／恶化」。")
+        + " 应收/应付用净额口径，存货用账面价值口径；天数越短周转越快，差值为 ①减②，天数差给「天」、倍数差给 ×。"
+        + "周转天数变化需要结合收入增速、收现比与账龄判断，单看天数不能确认信用政策变化。") + "</section>";
 
     /* 发展能力 */
     const GROW = [
-      ["营业收入", "rev"], ["归母净利润", "npp"], ["净利润", "np"],
-      ["总资产", "ast"], ["归母权益", "eq"], ["经营现金流净额", "ocf"]
+      ["营业收入", "rev", "is.rev"], ["归母净利润", "npp", "is.np_parent"], ["净利润", "np", "is.net_profit"],
+      ["总资产", "ast", "bs.assets_total"], ["归母权益", "eq", "bs.equity_parent"], ["经营现金流净额", "ocf", "cf.ocf"]
     ];
     h += '<section class="fin-card"><div class="fin-h"><h2>发展能力分析</h2>'
       + "<span>主值是同比，下方小字是本期金额</span></div>"
@@ -764,10 +1040,11 @@
       + GROW.map(function (x) {
           const vals = R.map(function (r) { return growth(r.cur[x[1]], r.prev[x[1]]); });
           const subs = R.map(function (r) { return "本期 " + yi(r.cur[x[1]]) + " 亿"; });
-          return cmpRow(x[0], vals, subs, sg, dpp, "本期 / 上期 − 1");
+          return cmpRow(x[0], vals, subs, sg, dpp, "本期 ÷ 上期 − 1", x[2]);
         }).join("")
       + "</tbody></table></div>"
       + note("只有本期与上期两个观测值，算不出三年复合增速；增速为负用括号。"
+        + "归母净利润与净利润是两个字段，缺哪个字段对应行就显示「—」，不互相替代。"
         + "差值为增速差（pp），不把规模大小混进增长比较。") + "</section>";
 
     /* 现金流结构 */
@@ -798,13 +1075,13 @@
     });
     h += cmpRow("自由现金流", free, free0.map(function (v) { return "上期 " + amt(v); }),
       amt, function (a, b) { return fmtQian(a - b); }, "经营净额 − 资本开支");
-    const nc = R.map(function (r) { return (r.cur.ocf && r.cur.npp) ? r.cur.ocf / r.cur.npp : null; });
-    const nc0 = R.map(function (r) { return (r.prev.ocf && r.prev.npp) ? r.prev.ocf / r.prev.npp : null; });
+    const nc = R.map(function (r) { return (r.cur.ocf != null && r.cur.np) ? r.cur.ocf / r.cur.np : null; });
+    const nc0 = R.map(function (r) { return (r.prev.ocf != null && r.prev.np) ? r.prev.ocf / r.prev.np : null; });
     h += cmpRow("净现比", nc, nc0.map(function (v) { return "上期 " + times(v); }),
-      times, dtimes, "经营活动净额 / 归母净利润")
+      times, dtimes, "经营活动净额 ÷ 净利润（合并口径）", "is.net_profit")
       + "</tbody></table></div>"
       + note("自由现金流 = 经营活动净额 − 购建长期资产支付的现金，未扣利息与税，与投行的 FCFF 口径不同。"
-        + "净现比低于 1 说明利润没有完全转成现金，差多少要看应收、存货与合同资产。"
+        + "净现比用合并净利润（含少数股东损益）作分母，不用归母净利润；需要归母口径时请自行对照，不能混用。"
         + "两家对资本开支的正负号约定相反时，vs 列写「符号不同」，不做差额。") + "</section>";
 
     $("#center").innerHTML = h;
@@ -821,7 +1098,8 @@
       + '<div class="th-meta"><span class="th-no">解析台 · 标准三表</span>'
       + '<span class="th-sub">' + esc(p.company.short || p.company.name) + " · " + esc(p.report.title) + "</span></div>"
       + '<h1 class="th-q">' + esc(p.company.name) + "</h1>"
-      + '<div class="th-why">金额统一为人民币千元；橙色圆点是低置信度映射，需人工确认。</div>'
+      + '<div class="th-why">金额统一为人民币千元；橙色圆点是低置信度映射，需人工确认。'
+      + ' <button class="btn tiny" data-export="stmt">导出三表解析报告</button></div>'
       + '<div class="th-scope">◈ ' + (p.periods ? p.periods.cur + " / " + p.periods.prev : "本期 / 上期")
       + "　·　合并口径　·　人民币千元</div></div>";
 
@@ -902,8 +1180,8 @@
           ? '<span class="pc-ok">已解析 · ' + s.rows + " 行 · 勾稽 " + s.reconOk + "/" + s.reconAll + "</span>"
           : "点击解析") + "</div></button>";
     });
-    h += '</div><div class="hero-note">支持范围：文本型 A 股非金融年报的标准三表。'
-      + '扫描件（图片型 PDF）会明确提示「暂不支持，需要人工复核」，不会硬解析。</div></div>';
+    h += '</div><div class="hero-note">支持范围：A 股非金融年报的标准三表。'
+      + '文本层直接解析；三表为图片页时自动 OCR，识别结果需人工复核；抽不出的科目会标为「未识别」。</div></div>';
     $("#center").innerHTML = h;
   }
 
@@ -1006,8 +1284,8 @@
       return v == null || !isFinite(v) ? null : v;
     };
     const ab = function (s, k, ph) { const v = g(s, k, ph); return v == null ? null : Math.abs(v); };
-    const rev = g("is", "rev") != null ? g("is", "rev") : g("is", "rev_total");
-    const revp = g("is", "rev", "prev") != null ? g("is", "rev", "prev") : g("is", "rev_total", "prev");
+    /* 严格取「营业收入」行（is.rev），不静默回退到「营业总收入」 */
+    const rev = g("is", "rev"), revp = g("is", "rev", "prev");
     const cost = ab("is", "cost"), costp = ab("is", "cost", "prev");
     const nprof = g("is", "net_profit"), nprofp = g("is", "net_profit", "prev");
     const qy = function (v) { return v == null ? "—" : fmtQian(v) + " 千元"; };
@@ -1301,9 +1579,9 @@
       }
       case "rev": {
         const v = g("is", "rev"), p = g("is", "rev", "prev");
-        const revTotal = g("is", "rev_total") != null ? g("is", "rev_total") : rev;
-        push("营业收入 " + qy(v) + "，" + mv(v, p) + "；营业总收入 " + qy(revTotal)
-          + "，差额来自利息收入与手续费（财务公司口径）。");
+        const revTotal = g("is", "rev_total");
+        push("营业收入 " + qy(v) + "，" + mv(v, p) + "；营业总收入 " + (revTotal == null ? "未解析到该行" : qy(revTotal))
+          + (revTotal != null && v != null ? "，差额 " + qy(revTotal - v) + " 来自利息收入与手续费及佣金收入（财务公司口径）。" : "。"));
         push("毛利率 " + pc2(gross()) + "（上期 " + pc2(gross("prev")) + "），"
           + "成本" + cmp(cg(cost, costp), cg(v, p)) + "。");
         const cs = g("cf", "cash_sales");
@@ -1852,7 +2130,7 @@
         + (longChg == null ? "—" : (longChg >= 0 ? "增 " : "降 ") + (Math.abs(longChg) * 100).toFixed(2) + "%")
         + (totChg == null ? "" : "，同期账龄总额" + (totChg >= 0 ? "增 " : "降 ")
           + (Math.abs(totChg) * 100).toFixed(2) + "%")
-        + (longChg != null && totChg != null && longChg > totChg ? "，长账龄涨得比总额快，结构在往长账龄迁移。" : "。"));
+        + (longChg != null && totChg != null && longChg > totChg ? "，长账龄余额增速快于账龄总额。" : "。"));
     }
     /* 账龄总额是坏账准备前的账面余额，与报表净额的差就是坏账准备 */
     let grossNote = "";
@@ -2098,7 +2376,7 @@
           + (pl.prev != null ? "（期初 " + fmtQian(pl.prev) + " 千元）" : "") + "。");
       }
     } else {
-      pts.push("本附注未披露期末已质押的应收票据。");
+      pts.push("已确认原文未披露：期末已质押的应收票据。");
     }
     const en = nq.endorsed;
     if (en && en.total && (en.total.unterm != null || en.total.terminated != null)) {
@@ -2107,7 +2385,7 @@
         + (gCur && u != null ? "（占余额 " + qr(u / gCur) + "）" : "")
         + (en.total.terminated != null ? "，已终止确认 " + fmtQian(en.total.terminated) + " 千元。" : "。"));
     } else {
-      pts.push("本附注未披露已背书或贴现未到期的应收票据。");
+      pts.push("已确认原文未披露：已背书或贴现未到期的应收票据。");
     }
 
     let pledgedHTML = "";
@@ -2223,50 +2501,47 @@
       + "</div>";
   }
 
-  /* 周转效率：用两期平均余额算周转率与周转天数，随科目下钻展示 */
-  function turnoverCalc(P, rowkey) {
+  /* 周转效率：统一走 turnoverData 的缺数据规则（与财务分析页同一套逻辑） */
+  function turnoverCalc(P, rowkey, opts) {
     if (!P || !P.statements) return null;
     const key = rowkey.split(".")[1];
-    const map = {
-      ar: ["应收账款周转率", "应收账款周转天数", "营业收入", ["rev", "rev_total"]],
-      inventory: ["存货周转率", "存货周转天数", "营业成本", ["cost"]],
-      ap: ["应付账款周转率", "应付账款周转天数", "营业成本", ["cost"]]
-    };
-    const cfg = map[key];
-    if (!cfg) return null;
-    /* 美的等公司把成本/费用填成负数，统一取绝对值再算周转 */
-    let flowRow = null;
-    for (let i = 0; i < cfg[3].length; i++) {
-      const r = srow(P, "is", cfg[3][i]);
-      if (r && r.cur != null) { flowRow = r; break; }
-    }
-    const flow = flowRow ? Math.abs(flowRow.cur) : null;
-    const flowPrev = (flowRow && flowRow.prev != null) ? Math.abs(flowRow.prev) : null;
-    const bal = P.statements.bs.rows.find(function (r) { return r.key === key; });
-    if (flow == null || !bal || bal.cur == null || bal.prev == null || !bal.prev) return null;
-    const avg = (Math.abs(bal.cur) + Math.abs(bal.prev)) / 2;
-    const turn = flow / avg;
+    const t = turnoverData(P, key, opts);
+    if (!t) return null;
     return {
-      key: key, cfg: cfg, bal: bal, avg: avg, turn: turn, days: 365 / turn,
-      flowName: flowRow ? flowRow.name : cfg[2],
-      flowChg: (flowPrev && flow) ? flow / flowPrev - 1 : null,
-      balChg: bal.prev ? bal.cur / bal.prev - 1 : null
+      key: key, cfg: [t.cfg.labelTurn, t.cfg.labelDays, t.flowName],
+      bal: t.balRow, avg: t.avg, turn: t.turn, days: t.days,
+      flowName: t.flowName, flowChg: t.flowChg, balChg: t.balChg,
+      cur: t.cur, prev: t.prev, curReason: t.curReason, prevReason: t.prevReason,
+      approxMode: t.approxMode, data: t
     };
   }
 
   function turnoverHTML(P, rowkey) {
     const tc = turnoverCalc(P, rowkey);
     if (!tc) return "";
-    return '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">周转效率</span>'
-      + '<span class="dt-sec-n">本期 · 两期平均余额</span></div>'
-      + '<table class="dt-tbl"><tbody>'
-      + '<tr><td>' + tc.cfg[0] + '</td><td class="n">' + tc.turn.toFixed(2) + "×</td>"
-      + '<td class="n miss">' + esc(tc.flowName) + " / 平均" + esc(tc.bal.name) + "</td></tr>"
-      + '<tr><td>' + tc.cfg[1] + '</td><td class="n">' + tc.days.toFixed(1) + " 天</td>"
-      + '<td class="n miss">365 / ' + tc.cfg[0] + "</td></tr>"
+    const head = '<div class="dt-sec-h"><span class="dt-sec-t">周转效率</span>'
+      + '<span class="dt-sec-n">本期两期平均余额 · 上期缺 2021 年末余额</span></div>';
+    if (!tc.cur) {
+      return '<div class="dt-sec">' + head
+        + '<div class="dt-miss">' + esc(tc.curReason) + "；标准模式下不计算，也不用近似值补齐。</div></div>";
+    }
+    const prevCell = tc.prev
+      ? tc.prev.turn.toFixed(2) + "×" + '<em class="cell-note">近似</em>'
+      : '<span class="nil">—</span>';
+    const prevDays = tc.prev
+      ? tc.prev.days.toFixed(1) + " 天" + '<em class="cell-note">近似</em>'
+      : '<span class="nil">—</span>';
+    return '<div class="dt-sec">' + head
+      + '<table class="dt-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th><th class="n">怎么算</th></tr></thead><tbody>'
+      + '<tr><td>' + tc.cfg[0] + '</td><td class="n">' + tc.turn.toFixed(2) + "×</td><td class=\"n\">" + prevCell + "</td>"
+      + '<td class="n miss">' + esc(tc.flowName) + " ÷ 平均" + esc(tc.bal ? tc.bal.name : "") + "</td></tr>"
+      + '<tr><td>' + tc.cfg[1] + '</td><td class="n">' + tc.days.toFixed(1) + " 天</td><td class=\"n\">" + prevDays + "</td>"
+      + '<td class="n miss">365 ÷ ' + tc.cfg[0] + "</td></tr>"
       + "</tbody></table>"
-      + '<div class="cal-note">平均余额 =（本期 + 上期）/ 2，年报只给两期，取不到真正的期初余额；'
-      + "天数越短代表回款（或销售、付款）节奏越快，跨公司比较时口径才一致。</div></div>";
+      + '<div class="cal-note">本期平均余额 =（2022 年末 + 2023 年末）÷ 2，两期都在本年报里，可计算。'
+      + "上期（2022 年）平均余额需要 2021 年末余额，本年报只列两期：标准模式下上期周转率与周转天数不计算，"
+      + "也不判断「改善／恶化」；近似模式用 2022 年末单点余额替代时，会在财务分析页单独标注「近似」。"
+      + (tc.prevReason ? " 上期状态：" + esc(tc.prevReason) + "。" : "") + "</div></div>";
   }
 
   /* 账龄指标：长账龄占比与金额增速，用于结合周转写业务说明 */
@@ -2303,14 +2578,24 @@
     return (v >= 0 ? "增 " : "降 ") + (Math.abs(v) * 100).toFixed(2) + "%";
   }
 
-  /* 第三层：把账龄、周转、计提、票据质量、存货跌价合起来，写这一科目与公司业务 */
+  /* 科目解读：严格分四层——报表事实 / 公司披露（原文+页码）/ 分析假设 / 信息缺口。
+     报表事实只写能由两期报表与附注数字直接核对的内容；因果判断一律放在「分析假设」并标明需验证。 */
+  const STATUS_LABEL = {
+    undisclosed: "已确认原文未披露",
+    parse_gap: "原文可能有、系统未识别",
+    not_searched: "尚未搜索到",
+    na: "不适用"
+  };
+  function statusLabel(key) { return STATUS_LABEL[key] || "尚未搜索到"; }
+
   function qualityNoteHTML(rowkey, d, row, P, gl) {
     const ac = agingCalc(d && d.aging);
     const tc = turnoverCalc(P, rowkey);
     const pv = (d && d.provision && d.provision.status === "found") ? d.provision : null;
     const nq = (d && d.notesQuality && d.notesQuality.status === "found") ? d.notesQuality : null;
     const im = (d && d.impairment && d.impairment.status === "found") ? d.impairment : null;
-    const pts = [];
+    const facts = [];
+    const gaps = [];
 
     if (ac) {
       let s = "";
@@ -2324,21 +2609,21 @@
           + (ac.longChg == null ? "—" : (ac.longChg >= 0 ? "同比增 " : "同比降 ") + (Math.abs(ac.longChg) * 100).toFixed(2) + "%")
           + (ac.totChg == null ? "" : "，账龄总额" + (ac.totChg >= 0 ? "增 " : "降 ") + (Math.abs(ac.totChg) * 100).toFixed(2) + "%");
         if (ac.longChg != null && ac.totChg != null) {
-          s += ac.longChg > ac.totChg ? "，长账龄涨得比总额快，结构在往长账龄迁移。" : "，长账龄没有跑赢总额，账龄结构没有明显恶化。";
+          s += ac.longChg > ac.totChg ? "，长账龄余额增速快于账龄总额。" : "，长账龄余额增速不快于账龄总额。";
         } else s += "。";
       } else if (s) s += "。";
-      if (s) pts.push("账龄结构：" + s);
+      if (s) facts.push("账龄结构：" + s);
     }
 
-    if (tc) {
-      let s = "周转效率：" + tc.cfg[0] + " " + tc.turn.toFixed(2) + "×、周转天数 " + tc.days.toFixed(1)
+    if (tc && tc.cur) {
+      let s = "周转效率（本期）：" + tc.cfg[0] + " " + tc.turn.toFixed(2) + "×、周转天数 " + tc.days.toFixed(1)
         + " 天（两期平均余额口径）；" + tc.flowName + chgWord(tc.flowChg) + "，报表余额" + chgWord(tc.balChg);
       if (tc.flowChg != null && tc.balChg != null) {
-        s += tc.balChg > tc.flowChg
-          ? "，余额涨得比" + tc.flowName + "快，周转在放慢。"
-          : "，余额涨得比" + tc.flowName + "慢，周转没有放慢。";
+        const gap = (tc.balChg - tc.flowChg) * 100;
+        s += "，余额增速与" + tc.flowName + "增速相差 " + (gap >= 0 ? "+" : "(") + Math.abs(gap).toFixed(2) + (gap >= 0 ? "pp" : "pp)") + "。";
       } else s += "。";
-      pts.push(s);
+      s += "上期周转因缺 2021 年末余额，标准模式不计算（见财务分析页的近似模式开关）。";
+      facts.push(s);
     }
 
     if (pv && pv.cur && pv.cur.total) {
@@ -2353,10 +2638,14 @@
       if (ac && tP && tC.rate != null && tP.rate != null) {
         const longUp = ac.longCur > ac.longPrev + 0.0005;
         const rateDown = tC.rate < tP.rate - 0.0005;
-        if (longUp && rateDown) s += "长账龄占比在升、整体计提比例在降，计提力度没有跟上账龄结构变化，需结合单项计提明细核对。";
-        else if (longUp && !rateDown) s += "长账龄占比在升、计提比例未降，计提与账龄结构同向收紧。";
+        if (longUp && rateDown) {
+          s += "长账龄占比上升 " + pp(ac.longCur - ac.longPrev) + "，同时整体计提比例下降 " + pp(tC.rate - tP.rate)
+            + "；两者是否匹配需核对单项计提明细，仅凭这两项数据不能确认计提是否充分。";
+        } else if (longUp) {
+          s += "长账龄占比上升 " + pp(ac.longCur - ac.longPrev) + "，整体计提比例未同步下调。";
+        }
       }
-      pts.push(s);
+      facts.push(s);
     }
 
     if (nq) {
@@ -2377,7 +2666,7 @@
       if (nq.endorsed && nq.endorsed.total && nq.endorsed.total.unterm != null) {
         seg.push("已背书或贴现未终止确认 " + fmtQian(nq.endorsed.total.unterm) + " 千元");
       }
-      if (seg.length) pts.push("票据结构：" + seg.join("；") + "。");
+      if (seg.length) facts.push("票据结构：" + seg.join("；") + "。");
     }
 
     if (im && im.total && im.total.cur) {
@@ -2390,39 +2679,63 @@
       })[0];
       if (top && top.cur && top.cur.prov > 0) s += "；计提比例最高的是「" + top.label + "」" + qr(top.cur.rate);
       s += "。";
-      pts.push(s);
+      facts.push(s);
     }
 
-    const dChg = (row && row.cur != null && row.prev) ? row.cur / row.prev - 1 : null;
-    const meanText = (gl && gl.meaning) ? fitMeaningBy(gl.meaning, dChg) : defaultMeaning(rowkey, gl, d, row, P);
-    const hasMean = !!meanText;
+    /* 公司披露：只放年报原句与页码；没有就明确标状态，不把「未解析」写成「未披露」 */
     const bizList = ((d && d.business) || []).filter(function (b) {
       return b.source !== "none" && isProseBiz(b.text);
     });
-    if (!pts.length && !hasMean && !bizList.length) return "";
-    let title = "对业务的含义";
-    if (tc && ac) title = "结合账龄与周转的业务说明";
-    else if (tc && im) title = "结合存货跌价与周转的业务说明";
-    else if (tc) title = "结合周转效率的业务说明";
-    else if (ac) title = "结合账龄的业务说明";
-    else if (nq) title = "结合票据质量的业务说明";
-    else if (im) title = "结合存货跌价准备的业务说明";
-    const note = [pts.length ? "指标合看" : "", hasMean ? "通用解读" : "", bizList.length ? "年报原文" : ""]
-      .filter(Boolean).join(" · ");
-    let h = '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">' + title + '</span>'
-      + '<span class="dt-sec-n">' + note + "</span></div>";
-    if (pts.length) {
-      h += '<ul class="dt-fnd">' + pts.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
+    const noneBiz = ((d && d.business) || []).find(function (b) { return b.source === "none"; });
+    const bizStatus = noneBiz ? statusLabel(noneBiz.statusKey) : "尚未搜索到";
+    const bizStatusNote = noneBiz && noneBiz.text ? noneBiz.text : "尚未搜索到：已检索的正文与附注中未找到针对该科目的明确解释（不代表公司未披露）。";
+
+    /* 分析假设：通用解读只作为可能解释，不写成结论 */
+    const dChg = (row && row.cur != null && row.prev) ? row.cur / row.prev - 1 : null;
+    const meanText = (gl && gl.meaning) ? fitMeaningBy(gl.meaning, dChg) : defaultMeaning(rowkey, gl, d, row, P);
+
+    /* 信息缺口 */
+    if (rowkey.split(".")[1] === "ar" || rowkey.split(".")[1] === "other_recv" || rowkey.split(".")[1] === "prepay") {
+      if (!ac) gaps.push("账龄表未取得（" + statusLabel(d && d.aging && d.aging.statusKey) + "）：无法判断长账龄迁移。");
+      if (!pv) gaps.push("坏账准备明细未取得（" + statusLabel(d && d.provision && d.provision.statusKey) + "）：无法核对单项/组合计提。");
     }
-    if (hasMean) h += '<div class="dt-def">' + esc(meanText) + "</div>";
+    if (!bizList.length) gaps.push("公司对本科目变动的业务解释：" + bizStatus + "。");
+    if (rowkey.split(".")[1] === "ar") {
+      gaps.push("前五名客户集中度、关联方占比、期后回款与逾期账龄明细（本次提取的附注表中没有或未接入）。");
+      gaps.push("信用政策与结算方式的文字说明；仅凭应收增速与收现比不能确认信用政策是否放宽。");
+    } else if (!gaps.length) {
+      gaps.push("公告、业绩说明会与行业数据未接入；附注未披露的项目无法从报表数字反推。");
+    }
+
+    if (!facts.length && !meanText && !bizList.length && !gaps.length) return "";
+    let h = '<div class="dt-sec lay-sec"><div class="dt-sec-h"><span class="dt-sec-t">科目解读 · 四层分层</span>'
+      + '<span class="dt-sec-n">报表事实 / 公司披露 / 分析假设 / 信息缺口</span></div>';
+
+    h += '<div class="lay-block fact"><div class="lay-h">报表事实<em>两期三表与附注数字，可直接复算</em></div>'
+      + (facts.length ? '<ul class="dt-fnd">' + facts.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>"
+        : '<div class="dt-miss inline">这一科目没有可用的附注专项指标，只有表内两期余额。</div>')
+      + "</div>";
+
+    h += '<div class="lay-block disc"><div class="lay-h">公司披露<em>年报原文与页码</em></div>';
     if (bizList.length) {
       bizList.forEach(function (b) {
         h += '<div class="dt-biz"><p>' + esc(b.text) + "</p>"
           + '<span class="src">年报正文 · 第 ' + esc(b.printed || b.page) + " 页</span></div>";
       });
     } else {
-      h += '<div class="dt-miss inline">年报正文没有单独写这一项的业务口径。</div>';
+      h += '<div class="lay-status"><span class="st-tag st-' + esc(noneBiz && noneBiz.statusKey || "not_searched") + '">'
+        + esc(bizStatus) + "</span><p>" + esc(bizStatusNote) + "</p></div>";
     }
+    h += "</div>";
+
+    h += '<div class="lay-block hypo"><div class="lay-h">分析假设<em>可能成立，需更多证据验证，不作为结论</em></div>'
+      + (meanText ? '<div class="dt-def"><span class="hypo-tag">假设</span>' + esc(meanText) + "</div>"
+        : '<div class="dt-miss inline">没有可用的解释假设。</div>')
+      + "</div>";
+
+    h += '<div class="lay-block gap"><div class="lay-h">信息缺口<em>缺少这些，无法进一步判断</em></div>'
+      + '<ul class="dt-fnd">' + gaps.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
+
     h += "</div>";
     return h;
   }
@@ -2447,7 +2760,7 @@
         const ta = sv(P, "bs", "assets_total");
         if (ta) s += "，占总资产 " + (row.cur / ta * 100).toFixed(2) + "%";
       } else if (stmt === "is") {
-        const rev = sv(P, "is", "rev") != null ? sv(P, "is", "rev") : sv(P, "is", "rev_total");
+        const rev = sv(P, "is", "rev");
         if (rev && row.key !== "rev" && row.key !== "rev_total") s += "，占营业收入 " + (row.cur / rev * 100).toFixed(2) + "%";
       }
     }
@@ -2511,8 +2824,8 @@
       parentNote = "净利润 " + qn(npt) + " − 少数股东损益 " + qn(mino);
     } else if (parent == null && npt != null) {
       parent = npt;
-      parentLabel = "净利润";
-      parentNote = "未解析归母口径，暂用净利润近似";
+      parentLabel = "净利润（替代口径）";
+      parentNote = "缺归母净利润，以合并净利润替代，非归母口径";
     }
     if (hasCase("retained") && end != null && begin != null && parent != null) {
       const sc = g("bs", "surplus"), sp = g("bs", "surplus", "prev");
@@ -2610,7 +2923,7 @@
     };
     const pctOf = function (a, b) { return (a == null || !b) ? null : a / b; };
 
-    if (tc) add("周转天数", tc.days.toFixed(1) + " 天", "周转率 " + tc.turn.toFixed(2) + "×");
+    if (tc && tc.cur) add("周转天数", tc.days.toFixed(1) + " 天", "周转率 " + tc.turn.toFixed(2) + "×（本期平均余额）");
     if (ac && ac.within) {
       add("一年以内占比", qr(ac.within.curShare),
         "上期 " + qr(ac.within.prevShare) + " · " + pp(ac.within.curShare - ac.within.prevShare));
@@ -2621,11 +2934,10 @@
     if (pv && pv.cur && pv.cur.total) {
       const tC = pv.cur.total, tP = pv.prev && pv.prev.total;
       add("坏账计提比例", qr(tC.rate),
-        tP && tP.rate != null ? "上期 " + qr(tP.rate) + " · " + pp(tC.rate - tP.rate) : "上期未披露");
+        tP && tP.rate != null ? "上期 " + qr(tP.rate) + " · " + pp(tC.rate - tP.rate) : "上期未取得");
     }
     if (key === "ar") {
-      const rev = g("is", "rev") != null ? g("is", "rev") : g("is", "rev_total");
-      const revp = g("is", "rev", "prev") != null ? g("is", "rev", "prev") : g("is", "rev_total", "prev");
+      const rev = g("is", "rev"), revp = g("is", "rev", "prev");
       const cs = g("cf", "cash_sales"), csp = g("cf", "cash_sales", "prev");
       const rc = pctOf(cs, rev), rcp = pctOf(csp, revp);
       if (rc != null) add("收现比", qr(rc), rcp != null ? "上期 " + qr(rcp) + " · " + pp(rc - rcp) : "");
@@ -2648,7 +2960,7 @@
     if (im && im.total && im.total.cur) {
       const tC = im.total.cur, tP = im.total.prev;
       add("跌价计提比例", qr(tC.rate),
-        tP && tP.rate != null ? "上期 " + qr(tP.rate) + " · " + pp(tC.rate - tP.rate) : "上期未披露");
+        tP && tP.rate != null ? "上期 " + qr(tP.rate) + " · " + pp(tC.rate - tP.rate) : "上期未取得");
     }
     if (["ar", "notes", "inventory", "prepay", "other_recv"].indexOf(key) >= 0) {
       const v = g("bs", key), p = g("bs", key, "prev");
@@ -2670,8 +2982,7 @@
         const shC = pctOf(row.cur, ta), shP = pctOf(row.prev, tap);
         if (shC != null) add("占总资产", qr(shC), shP != null ? "上期 " + qr(shP) + " · " + pp(shC - shP) : "");
       } else if (st === "is") {
-        const rev = g("is", "rev") != null ? g("is", "rev") : g("is", "rev_total");
-        const revp = g("is", "rev", "prev") != null ? g("is", "rev", "prev") : g("is", "rev_total", "prev");
+        const rev = g("is", "rev"), revp = g("is", "rev", "prev");
         const shC = pctOf(row.cur, rev), shP = pctOf(row.prev, revp);
         if (key !== "rev" && key !== "rev_total" && shC != null) {
           add("占营业收入", qr(shC), shP != null ? "上期 " + qr(shP) + " · " + pp(shC - shP) : "");
@@ -2704,8 +3015,7 @@
       flags.push("坏账计提比例下降");
     }
     if (key === "ar") {
-      const rev = sv(P, "is", "rev") != null ? sv(P, "is", "rev") : sv(P, "is", "rev_total");
-      const revp = sv(P, "is", "rev", "prev") != null ? sv(P, "is", "rev", "prev") : sv(P, "is", "rev_total", "prev");
+      const rev = sv(P, "is", "rev"), revp = sv(P, "is", "rev", "prev");
       const cs = sv(P, "cf", "cash_sales"), csp = sv(P, "cf", "cash_sales", "prev");
       if (rev && revp && cs != null && csp != null && cs / rev < csp / revp - 0.0005) {
         flags.push("收现比下降");
@@ -2739,10 +3049,10 @@
       const apG = (row && row.cur != null && row.prev) ? row.cur / row.prev - 1 : null;
       const cost = sv(P, "is", "cost"), costp = sv(P, "is", "cost", "prev");
       const gc = (cost != null && costp) ? Math.abs(cost) / Math.abs(costp) - 1 : null;
-      if (apG != null && gc != null && apG > gc) flags.push("应付账款增速快于营业成本，付款周期在拉长");
+      if (apG != null && gc != null && apG > gc) flags.push("应付账款增速快于营业成本（可能意味着付款周期拉长，属待验证假设）");
     }
-    if (flags.length) return "需留意：" + flags.join("；") + "。详见上文专项附注与勾稽事实。";
-    return (ac || pv || nq || im) ? "上述专项指标未出现明显恶化信号。" : "";
+    if (flags.length) return "需留意：" + flags.join("；") + "。以上为报表数字的直接对比，是否构成风险需结合附注原文与后续期间核对。";
+    return (ac || pv || nq || im) ? "上述已列专项指标本期未见明显恶化；未列示的项目不代表没有风险。" : "";
   }
 
   /* ============================================================ 05 重点分析与情况概括
@@ -2802,8 +3112,8 @@
     const r2 = function (a, b) { return (a == null || b == null || !b) ? null : a / b; };
     const cur = (row && row.cur != null && isFinite(row.cur)) ? row.cur : null;
     const prev = (row && row.prev != null && isFinite(row.prev)) ? row.prev : null;
-    const rev = g("is", "rev") != null ? g("is", "rev") : g("is", "rev_total");
-    const revp = g("is", "rev", "prev") != null ? g("is", "rev", "prev") : g("is", "rev_total", "prev");
+    /* 严格取「营业收入」行（is.rev）；不用「营业总收入」静默替代 */
+    const rev = g("is", "rev"), revp = g("is", "rev", "prev");
     const ctx = {
       rowkey: rowkey, stmt: stmt, key: key, d: d || {}, row: row || {}, P: P || S.pack,
       g: g, ab: ab, cg: cg, r2: r2,
@@ -2956,58 +3266,61 @@
     const mv = pv && pv.cur ? pv.cur.movement : null;
     const overdue = (c.d && c.d.aging && c.d.aging.overdueText) ? c.d.aging.overdueText : "";
     const mentionMA = /并购|合并范围|非同一控制|汇率|重分类/.test(c.biz.map(function (x) { return x.text || ""; }).join(" "));
+    const tcCur = (c.tc && c.tc.cur) ? c.tc : null;
     const metrics = [];
-    metrics.push(anRow("应收账款余额", v, p, "amt", gap != null ? ("增速较收入 " + (gap >= 0 ? "快 " : "慢 ") + Math.abs(gap * 100).toFixed(2) + "pp") : ""));
-    metrics.push(anRow("营业收入（对照）", c.rev, c.revp, "amt", "业务规模基准"));
+    metrics.push(anRow("应收账款余额", v, p, "amt", gap != null ? ("增速较营业收入 " + (gap >= 0 ? "快 " : "慢 ") + Math.abs(gap * 100).toFixed(2) + "pp") : ""));
+    metrics.push(anRow("营业收入（对照）", c.rev, c.revp, "amt", "利润表「营业收入」行"));
     if (shareC != null) metrics.push(anRow("应收 / 营业收入", shareC, shareP, "pct", shareD != null ? ("占比" + AN.ppw(shareD)) : ""));
-    if (c.tc) metrics.push(anRow("周转天数（平均余额口径）", c.tc.days, null, "days", "365 ÷ 应收账款周转率"));
+    if (tcCur) metrics.push(anRow("周转天数（本期·平均余额）", tcCur.days, null, "days", "365 ÷ 应收账款周转率；上期缺 2021 年末余额，不计算"));
     if (rc != null) metrics.push(anRow("收现比", rc, rcp, "pct", rcD != null ? ("较上期 " + AN.ppw(rcD)) : ""));
     if (ac && ac.within) metrics.push(anRow("一年以内占比", ac.within.curShare, ac.within.prevShare, "pct", longShare != null ? ("一年以上 " + AN.pct(longShare)) : ""));
     if (rate != null) metrics.push(anRow("坏账计提比例", rate, rateP, "pct", single && combo ? ("单项 " + AN.pct(single.rate) + " / 组合 " + AN.pct(combo.rate)) : ""));
     if (gAll != null) metrics.push(anRow("三项应收合计", allC, allP, "amt", "票据+应收账款+应收款项融资，同比 " + AN.g(gAll)));
+
     let verdict = "stable";
     if ((faster && cashDown) || (longFaster && rateD != null && rateD < -0.003) || (rateD != null && rateD < -0.01)) verdict = "watch";
     else if (slower && !longFaster && (rcD == null || rcD >= 0)) verdict = "good";
-    const headA = faster ? ("应收增速快于收入 " + Math.abs(gap * 100).toFixed(2) + "pp")
-      : slower ? ("应收增速慢于收入 " + Math.abs(gap * 100).toFixed(2) + "pp")
-        : "应收与收入增速接近";
-    const headB = cashDown ? "收现比回落，回款节奏在放慢"
-      : cashUp ? "收现比回升，回款端未同步恶化" : "";
+
+    const headA = faster ? ("应收增速快于营业收入 " + Math.abs(gap * 100).toFixed(2) + "pp")
+      : slower ? ("应收增速慢于营业收入 " + Math.abs(gap * 100).toFixed(2) + "pp")
+        : "应收与营业收入增速接近";
+    const headB = cashDown ? "收现比下降 " + Math.abs(rcD * 100).toFixed(2) + "pp"
+      : cashUp ? "收现比上升 " + Math.abs(rcD * 100).toFixed(2) + "pp" : "";
     let headC = "";
-    if (longFaster && rateD != null && rateD < -0.002) headC = "长账龄增速更快且计提比例下调，需重点核对";
-    else if (longFaster) headC = "长账龄增速快于总额，但计提未放松";
-    else if (rateD != null && rateD < -0.01) headC = "坏账计提比例明显下调";
-    const headline = [headA, headB].filter(Boolean).join("，") + (headC ? "；" + headC : "");
+    if (longFaster && rateD != null && rateD < -0.002) headC = "长账龄增速快于总额，且计提比例下降";
+    else if (longFaster) headC = "长账龄增速快于总额，计提比例未下调";
+    else if (rateD != null && rateD < -0.01) headC = "坏账计提比例下降 " + Math.abs(rateD * 100).toFixed(2) + "pp";
+    const headline = [headA, headB].filter(Boolean).join("；") + (headC ? "；" + headC : "");
+
+    /* 报表事实：只描述数字与直接对比 */
     const leadParts = [];
     leadParts.push("应收账款期末 " + AN.amt(v) + "，同比 " + AN.g(gv) + "（" + AN.delta(v - p) + "）"
       + (gap != null ? "，增速比营业收入（" + AN.g(gRev) + "）" + (gap >= 0 ? "快 " : "慢 ") + Math.abs(gap * 100).toFixed(2) + " 个百分点" : "")
       + (shareC != null ? "；占营业收入 " + AN.pct(shareC) + "（上期 " + AN.pct(shareP) + "）" : "") + "。");
     if (rc != null) leadParts.push("回款端，销售收现比 " + AN.pct(rc) + "（上期 " + AN.pct(rcp) + "，" + AN.ppw(rcD) + "）"
-      + (c.tc ? "，周转天数 " + AN.days(c.tc.days) + "（两期平均余额口径）" : "") + "。");
+      + (tcCur ? "，本期周转天数 " + AN.days(tcCur.days) + "（两期平均余额口径）" : "") + "。");
     if (ac && ac.within) {
       leadParts.push("账龄结构上，一年以内占 " + AN.pct(ac.within.curShare) + "（上期 " + AN.pct(ac.within.prevShare) + "）"
-        + (ac.longRows.length ? "，一年以上余额同比 " + AN.g(ac.longChg) + "，账龄总额同比 " + AN.g(ac.totChg) + (longFaster ? "，长账龄涨得更快" : "，长账龄没有跑赢总额") : "")
+        + (ac.longRows.length ? "，一年以上余额同比 " + AN.g(ac.longChg) + "，账龄总额同比 " + AN.g(ac.totChg) + (longFaster ? "，长账龄增速更快" : "，长账龄增速不快于总额") : "")
         + (rate != null ? "；坏账计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）" : "") + "。");
     } else if (rate != null) {
       leadParts.push("坏账计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）。");
     }
-    leadParts.push(verdict === "watch" ? "综合看，回款质量的边际信号偏弱，需要持续跟踪，但还不能据此认定坏账会明显上升。"
-      : verdict === "good" ? "综合看，应收扩张没有明显快于业务规模，回款与账龄指标在改善。"
-        : "综合看，应收仍在随业务扩张，回款端没有同步恶化，暂未见明确的坏账风险信号。");
+    leadParts.push("以上为报表与附注数字的直接对比，不构成对信用政策或坏账风险的结论。");
     const lead = leadParts.join("");
+
     const paragraphs = [];
-    let p1 = "先看增量来自哪里。应收账款增加 " + AN.amt(v - p) + "，销售收现增加 " + AN.amt((cs || 0) - (csp || 0))
+    let p1 = "报表事实 · 增量与占用：应收账款增加 " + AN.amt(v - p) + "，销售收现增加 " + AN.amt((cs || 0) - (csp || 0))
       + "，营业收入增加 " + AN.amt(c.rev - c.revp) + "；"
-      + (gv != null && gCs != null && gv > gCs + 0.01 ? "应收增速（" + AN.g(gv) + "）快于销售收现（" + AN.g(gCs) + "），新增应收仍快于现金回笼。"
-        : gv != null && gCs != null ? "应收增速（" + AN.g(gv) + "）不快于销售收现（" + AN.g(gCs) + "），增量更多由收入规模带动。"
-          : "收现数据不完整，无法判断增量是规模带动还是回款变慢。")
-      + (shareD != null ? "应收占收入比由 " + AN.pct(shareP) + " 变为 " + AN.pct(shareC) + "（" + AN.ppw(shareD) + "），"
-        + (shareD > 0.01 ? "占用比例在上升。" : shareD < -0.01 ? "占用比例在下降。" : "占用比例变化不大。") : "");
+      + (gv != null && gCs != null && gv > gCs + 0.01 ? "应收增速（" + AN.g(gv) + "）快于销售收现（" + AN.g(gCs) + "）。"
+        : gv != null && gCs != null ? "应收增速（" + AN.g(gv) + "）不快于销售收现（" + AN.g(gCs) + "）。"
+          : "收现数据不完整，无法对比增量与回款。")
+      + (shareD != null ? "应收占营业收入比由 " + AN.pct(shareP) + " 变为 " + AN.pct(shareC) + "（" + AN.ppw(shareD) + "）。" : "");
     paragraphs.push(p1);
     if (ac && ac.longRows.length) {
-      let p2 = "再看结构。一年以内占比 " + AN.pct(ac.within.curShare) + "（上期 " + AN.pct(ac.within.prevShare) + "，" + AN.ppw(ac.within.curShare - ac.within.prevShare) + "）"
-        + (longFaster ? "，一年以上余额同比 " + AN.g(ac.longChg) + "，快于账龄总额 " + AN.g(ac.totChg) + "，账龄在向长端迁移"
-          : "，一年以上余额同比 " + AN.g(ac.longChg) + "，没有跑赢账龄总额 " + AN.g(ac.totChg)) + "。";
+      let p2 = "报表事实 · 账龄与计提：一年以内占比 " + AN.pct(ac.within.curShare) + "（上期 " + AN.pct(ac.within.prevShare) + "，" + AN.ppw(ac.within.curShare - ac.within.prevShare) + "）"
+        + (longFaster ? "；一年以上余额同比 " + AN.g(ac.longChg) + "，快于账龄总额 " + AN.g(ac.totChg)
+          : "；一年以上余额同比 " + AN.g(ac.longChg) + "，不快于账龄总额 " + AN.g(ac.totChg)) + "。";
       if (rate != null) {
         p2 += "坏账计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "，" + AN.ppw(rateD) + "）";
         if (single && combo && singleP && comboP) {
@@ -3019,33 +3332,37 @@
             + (mv.reversal != null ? "、转回 " + AN.amt(mv.reversal) : "")
             + (mv.writeoff != null ? "、核销 " + AN.amt(mv.writeoff) : "")
             + "，期末 " + AN.amt(mv.close) + "；准备净额" + (mv.close >= mv.open ? "增加 " : "减少 ") + AN.amt(Math.abs(mv.close - mv.open))
-            + "，而应收账款原值同比 " + AN.g(ac.totChg) + "。"
-            + (ac.totChg != null && mv.open && (mv.close - mv.open) / mv.open < ac.totChg ? "计提增速慢于应收扩张，整体计提比例因此被摊薄。" : "");
+            + "，应收账款原值同比 " + AN.g(ac.totChg) + "。"
+            + (ac.totChg != null && mv.open && (mv.close - mv.open) / mv.open < ac.totChg
+              ? "准备净额增幅低于应收原值增幅，整体计提比例因此下降（这是算术结果，不直接说明计提是否充分）。" : "");
         }
       }
       paragraphs.push(p2);
     } else if (rate != null) {
-      paragraphs.push("坏账计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "），附注没有提取到完整账龄表，无法判断长账龄迁移。");
+      paragraphs.push("报表事实 · 坏账计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）；附注没有提取到完整账龄表，无法判断长账龄迁移。");
     }
+
+    /* 分析假设：与事实分开写，逐条标明待验证 */
     const tests = [];
-    tests.push("「收入规模带动」：应收占收入比 " + (shareD != null ? AN.ppw(shareD) : "—") + (shareD != null && shareD <= 0.01 ? "，规模扩张能解释大部分增量" : "，单靠规模解释不了占比上升"));
-    if (cashDown) tests.push("「放宽信用政策 / 回款变慢」：应收增速快于收入且收现比回落，方向吻合，但还需账龄与逾期数据确认");
-    else if (cashUp) tests.push("「放宽信用政策」：若靠放宽信用换收入，收现比通常下降；本期收现比反而" + AN.ppw(rcD) + "，暂不支持");
-    if (longFaster) tests.push("「客户回款能力下降」：长账龄增速快于总额" + (rateD != null && rateD > 0 ? "，但计提比例同步上调，风险已有部分反映" : "，需看计提是否跟上"));
-    if (overdue) tests.push("年报附注写明「" + overdue.replace(/。$/, "") + "」" + (/无重大逾期|无逾期/.test(overdue) ? "，与坏账风险上升的判断相反" : "，可作为逾期情况的直接证据"));
-    if (mentionMA) tests.push("「并表 / 汇率 / 重分类」：年报正文出现相关表述，但未见金额拆分");
-    paragraphs.push("哪种解释更站得住？把候选原因放到数据里检验：" + tests.join("；") + "。"
-      + (verdict === "watch" ? "数据已经指向回款质量走弱，但在没有客户集中度、期后回款与逾期明细前，不宜把风险说死。"
-        : verdict === "good" ? "数据没有支持「靠放宽信用换收入」的说法。"
-          : "更稳妥的结论是：规模扩张仍是主因，回款与账龄出现局部边际变化，但尚未形成趋势性恶化。"));
+    tests.push("收入规模带动：应收占营业收入比" + (shareD != null ? AN.ppw(shareD) : "—")
+      + (shareD != null && shareD <= 0.01 ? "，占比变化不大，规模因素可能解释大部分增量（待验证）" : "，单靠规模解释不了占比变化（待验证）"));
+    if (cashDown) tests.push("放宽信用政策 / 回款变慢：应收增速快于收入且收现比下降，方向一致，但需要账龄、逾期与信用政策原文确认（待验证）");
+    else if (cashUp) tests.push("放宽信用政策：若靠放宽赊销推动增长，收现比通常下降；本期收现比反而" + AN.ppw(rcD) + "，该假设得不到支持");
+    if (longFaster) tests.push("客户回款能力下降：长账龄增速快于总额" + (rateD != null && rateD > 0 ? "，但计提比例上调，风险可能已部分反映" : "，需核对单项计提明细与逾期账龄") + "（待验证）");
+    if (overdue) tests.push("逾期情况：年报附注写明「" + overdue.replace(/。$/, "") + "」" + (/无重大逾期|无逾期/.test(overdue) ? "，与「坏账风险上升」的假设相反" : "，可作为逾期情况的直接证据"));
+    if (mentionMA) tests.push("并表 / 汇率 / 重分类：年报正文出现相关表述，但未见金额拆分（待核对）");
+    paragraphs.push("分析假设（需更多证据验证，不作为结论）：" + tests.join("；") + "。"
+      + "现有证据只能说明应收增速与收入、收现、账龄之间的相对变化，不能确认公司通过放宽赊销推动增长，也不能确认坏账风险上升或下降。");
+
     const boundary = [
-      "若下期应收增速回落到收入增速以下、收现比继续回升，本期偏快的应收更像结算节奏，而不是信用放松。",
-      longFaster ? "若一年以上占比继续上升且计提比例不跟进，需重新评估；若长账龄增速回落、计提比例回升，则风险已被覆盖。"
-        : "若长账龄余额增速反超总额、或坏账计提比例下调，需要重新评估账龄与计提是否匹配。",
-      mentionMA ? "并表 / 汇率 / 重分类对余额的影响需核对附注金额拆分。" : "信息缺口：前五名客户集中度、关联方占比、期后回款未在本次提取的附注表中。"
+      "信息缺口：前五名客户集中度、关联方占比、逾期账龄明细、期后回款、信用政策原文未在本次提取的附注表中。",
+      "若下期应收增速回落到营业收入增速以下且收现比回升，本期偏快的应收可能只是结算节奏（待核对）。",
+      longFaster ? "若一年以上占比继续上升且计提比例不跟进，需重新核对；若长账龄增速回落、计提比例回升，则需重新评估。" 
+        : "若长账龄余额增速反超总额、或坏账计提比例下调，需要重新核对账龄与计提是否匹配。",
+      mentionMA ? "并表 / 汇率 / 重分类对余额的影响需核对附注金额拆分。" : "年报正文未检索到并表 / 汇率 / 重分类的金额拆分说明。"
     ];
     const tracking = [
-      "应收增速 vs 收入增速：" + AN.g(gv) + " vs " + AN.g(gRev) + (gap != null ? "（" + (gap >= 0 ? "+" : "") + (gap * 100).toFixed(2) + "pp）" : ""),
+      "应收增速 vs 营业收入增速：" + AN.g(gv) + " vs " + AN.g(gRev) + (gap != null ? "（" + (gap >= 0 ? "+" : "") + (gap * 100).toFixed(2) + "pp）" : ""),
       rc != null ? "收现比：" + AN.pct(rc) + "（上期 " + AN.pct(rcp) + "）" : null,
       (ac && ac.longRows.length) ? "一年以上占比：" + AN.pct(longShare) + "（上期 " + AN.pct(longShareP) + "）；长账龄余额同比 " + AN.g(ac.longChg) : null,
       rate != null ? "坏账计提比例：" + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）" : null
@@ -3077,7 +3394,7 @@
     const metrics = [];
     metrics.push(anRow("存货余额", v, p, "amt", gap != null ? ("增速较营业成本 " + (gap >= 0 ? "快 " : "慢 ") + Math.abs(gap * 100).toFixed(2) + "pp") : ""));
     metrics.push(anRow("营业成本（对照）", c.cost, c.costp, "amt", "业务规模基准"));
-    if (c.tc) metrics.push(anRow("周转天数（平均余额口径）", c.tc.days, null, "days", "365 ÷ 存货周转率"));
+    if (c.tc && c.tc.cur) metrics.push(anRow("周转天数（本期·平均余额）", c.tc.days, null, "days", "365 ÷ 存货周转率；上期缺 2021 年末余额，不计算"));
     if (dayC != null) metrics.push(anRow("存货 / 营业成本 × 365", dayC, dayP, "days", "期末余额口径，可比两期"));
     if (rate != null) metrics.push(anRow("跌价计提比例", rate, rateP, "pct", rateD != null ? ("较上期 " + AN.ppw(rateD)) : ""));
     if (topCls && topShareC != null) metrics.push(anRow("最大类别占比", topShareC, topShareP, "pct", topCls.label + "，计提率 " + AN.pct(topCls.cur && topCls.cur.rate)));
@@ -3179,7 +3496,7 @@
     const metrics = [];
     metrics.push(anRow("应付账款余额", v, p, "amt", gap != null ? ("增速较营业成本 " + (gap >= 0 ? "快 " : "慢 ") + Math.abs(gap * 100).toFixed(2) + "pp") : ""));
     metrics.push(anRow("营业成本（对照）", c.cost, c.costp, "amt", "业务规模基准"));
-    if (c.tc) metrics.push(anRow("周转天数（平均余额口径）", c.tc.days, null, "days", "365 ÷ 应付账款周转率"));
+    if (c.tc && c.tc.cur) metrics.push(anRow("周转天数（本期·平均余额）", c.tc.days, null, "days", "365 ÷ 应付账款周转率；上期缺 2021 年末余额，不计算"));
     if (dayC != null) metrics.push(anRow("应付 / 营业成本 × 365", dayC, dayP, "days", "期末余额口径，可比两期"));
     if (npay != null) metrics.push(anRow("应付票据余额", npay, npayP, "amt", "与应付账款合看结算方式"));
     if (npay != null && gAll != null) metrics.push(anRow("应付账款 + 应付票据", allC, allP, "amt", "同比 " + AN.g(gAll) + "，较营业成本 " + (gapAll >= 0 ? "快 " : "慢 ") + Math.abs((gapAll || 0) * 100).toFixed(2) + "pp"));
@@ -4205,7 +4522,7 @@
       default: r = anGeneric(c);
     }
     r.verdict = r.verdict || "stable";
-    r.verdictText = { watch: "需关注", stable: "基本平稳", good: "边际改善", limited: "数据有限" }[r.verdict] || "基本平稳";
+    r.verdictText = { watch: "出现需核对的变化", stable: "无明确方向变化", good: "边际指标改善（未确认原因）", limited: "数据有限" }[r.verdict] || "无明确方向变化";
     return r;
   }
 
@@ -4214,10 +4531,11 @@
     const vcls = a.verdict || "stable";
     let h = '<div class="dt-sec an-card an-' + vcls + '">'
       + '<div class="an-card-h"><span class="an-badge">' + esc(a.verdictText) + "</span>"
+      + '<span class="lay-chip">报表事实</span>'
       + '<h4 class="an-headline">' + esc(a.headline) + "</h4></div>"
       + '<p class="an-lead">' + esc(a.lead) + "</p></div>";
     if (a.metrics && a.metrics.length) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">数据拆解</span>'
+      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">报表事实 · 数据拆解</span>'
         + '<span class="dt-sec-n">本期 vs 上期 · 与业务基准对照</span></div>'
         + '<table class="dt-tbl an-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th><th class="n">变化</th><th>读数</th></tr></thead><tbody>'
         + a.metrics.map(function (m) {
@@ -4226,15 +4544,15 @@
           }).join("") + "</tbody></table></div>";
     }
     if (a.paragraphs && a.paragraphs.length) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">分析推理</span>'
-        + '<span class="dt-sec-n">数据指向什么 · 哪种解释站得住</span></div><div class="an-prose">'
+      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">分析假设 · 数据推演</span>'
+        + '<span class="dt-sec-n">可能解释，需进一步证据验证；不作为结论</span></div><div class="an-prose">'
         + a.paragraphs.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("")
         + "</div></div>";
     }
     if ((a.boundary && a.boundary.length) || (a.tracking && a.tracking.length)) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">判断边界与跟踪</span>'
-        + '<span class="dt-sec-n">什么会推翻判断 · 下一期看什么</span></div><div class="an-bt">'
-        + (a.boundary && a.boundary.length ? '<div class="an-bt-col"><div class="an-bt-h">什么会改变判断</div><ul>'
+      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">信息缺口与判断边界</span>'
+        + '<span class="dt-sec-n">缺什么 · 什么会改变判断 · 下一期看什么</span></div><div class="an-bt">'
+        + (a.boundary && a.boundary.length ? '<div class="an-bt-col"><div class="an-bt-h">信息缺口 / 什么会改变判断</div><ul>'
           + a.boundary.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "")
         + (a.tracking && a.tracking.length ? '<div class="an-bt-col"><div class="an-bt-h">下一期跟踪（含当前基准）</div><ul>'
           + a.tracking.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "")
@@ -4282,7 +4600,7 @@
       + '<div style="margin-top:6px"><span class="dt-conf ' + ccls + '">置信度 '
       + (conf == null ? "—" : conf.toFixed(2)) + '</span>'
       + (d ? '<span class="dt-conf" style="margin-left:6px;color:var(--ink-4)">构成 '
-      + (d.composition.status === "found" ? "已定位" : "未定位") + "</span>" : "") + "</div></div>";
+      + (d.composition.status === "found" ? "已定位" : statusLabel(d.composition.statusKey)) + "</span>" : "") + "</div></div>";
 
     /* ---------- 01 会计含义 ---------- */
     const fromGloss = !!(gl && gl.curated);
@@ -4294,28 +4612,33 @@
 
     /* ---------- 02 二级科目构成 ---------- */
     const hasComp = d && d.composition && d.composition.status === "found";
+    const compTag = d && d.composition && d.composition.statusKey ? statusLabel(d.composition.statusKey) : "已确认原文未披露";
     let ch2 = "";
     if (hasComp) {
       ch2 = '<table class="dt-tbl sub-tbl"><thead><tr><th>二级科目</th><th class="n">本期</th></tr></thead><tbody>'
         + d.composition.rows.map(function (r) {
             const sum = /合计|总计|小计|余额$/.test(r.label || "");
             return '<tr' + (sum ? ' class="sum"' : "") + '><td>' + esc(r.label) + "</td>"
-              + '<td class="n">' + (r.cur == null ? "未披露" : fmtQian(r.cur)) + "</td></tr>";
+              + '<td class="n">' + (r.cur == null ? '<span class="nil">—</span>' : fmtQian(r.cur)) + "</td></tr>";
           }).join("") + "</tbody></table>"
         + '<div class="cal-note">以上为附注表格的原始行，未做二次归并；括号与负号按原表保留。</div>'
         + '<div class="dt-actions"><button class="btn tiny" data-anchor="' + esc(d.composition.anchor) + '">看构成原文</button></div>';
     } else if (gl && gl.subs && gl.subs.length) {
-      ch2 = '<table class="dt-tbl sub-tbl"><thead><tr><th>二级科目</th><th class="n">本期</th></tr></thead><tbody>'
+      ch2 = '<div class="lay-status"><span class="st-tag st-' + esc((d && d.composition && d.composition.statusKey) || "undisclosed") + '">'
+        + esc(compTag) + "</span></div>"
+        + '<table class="dt-tbl sub-tbl"><thead><tr><th>二级科目（常见分类）</th><th class="n">本期</th></tr></thead><tbody>'
         + gl.subs.map(function (x) {
-            return '<tr><td>' + esc(x) + '</td><td class="n miss">未披露</td></tr>';
+            return '<tr><td>' + esc(x) + '</td><td class="n miss">—</td></tr>';
           }).join("") + "</tbody></table>"
-        + '<div class="cal-note">年报没有单独披露这一科目的明细，金额无法拆分到二级科目；'
-        + "上表是准则与实务中常见的分类，具体以该公司附注为准。</div>";
+        + '<div class="cal-note">明细状态：' + esc(compTag) + "。"
+        + (d && d.composition && d.composition.reason ? "说明：" + esc(d.composition.reason) + "。" : "")
+        + "上表是准则与实务中常见的分类，金额不能从报表总额拆分出来，具体以该公司附注为准。</div>";
     } else {
-      ch2 = '<div class="dt-miss">' + esc((d && d.composition && d.composition.reason) || "暂无下钻明细") + "</div>";
+      ch2 = '<div class="dt-miss"><span class="st-tag st-' + esc((d && d.composition && d.composition.statusKey) || "parse_gap") + '">'
+        + esc(compTag) + "</span> " + esc((d && d.composition && d.composition.reason) || "暂无下钻明细") + "</div>";
     }
     h += chapterHTML("02", "二级科目构成",
-      hasComp ? "附注第 " + d.composition.printed + " 页 · " + d.composition.rows.length + " 行" : "附注未单列",
+      hasComp ? "附注第 " + d.composition.printed + " 页 · " + d.composition.rows.length + " 行" : compTag,
       '<div class="dt-sec">' + ch2 + "</div>");
 
     /* ---------- 03 账龄分析与周转效率（含专项附注、结合业务说明） ---------- */
@@ -4323,7 +4646,8 @@
     const hasProv = !!(d && d.provision && d.provision.status === "found");
     const hasNQ = !!(d && d.notesQuality && d.notesQuality.status === "found");
     const hasImp = !!(d && d.impairment && d.impairment.status === "found");
-    const hasTurn = !!turnoverCalc(P, rowkey);
+    const tcDet = turnoverCalc(P, rowkey);
+    const hasTurn = !!(tcDet && tcDet.cur);
     let qTitle = "业务说明";
     if (hasAg && hasTurn) qTitle = "账龄分析与周转效率";
     else if (hasAg) qTitle = "账龄分析";
@@ -4371,7 +4695,7 @@
                 + '<span class="dt-rel-name">' + esc(r.label) + (has ? " ›" : "") + '</span>'
                 + '<span class="dt-rel-v">' + (r.cur == null ? "—" : fmtQian(r.cur))
                 + '<em>' + (r.chg == null ? "" : (r.chg >= 0 ? "+" : "") + (r.chg * 100).toFixed(2) + "%") + '</em></span></div>'
-                + '<div class="rel-cmp-sub">' + esc(r.note || r.meaning || "")
+                + '<div class="rel-cmp-sub">' + (r.note ? esc(r.note) + "　" : "") + (r.meaning ? "可能解释（待验证）：" + esc(r.meaning) : "")
                 + (r.evidence ? " · " + esc(r.evidence) : "") + '</div></div>';
             }).join("") + "</div></div>";
       }
@@ -4635,43 +4959,152 @@
   /* ============================================================ 弹层 */
   function openRecon() {
     if (!S.pack) return;
-    const rc = S.pack.parse.recon;
-    $("#reconIntro").textContent = "勾稽是「先证明数据没被抄错」的一步。"
-      + "下面 " + rc.length + " 条关系全部用解析出的原始数字当场复算，结果与表内披露值比对。";
+    const rc = (S.pack.parse && S.pack.parse.recon) || [];
+    const strict = rc.filter(function (r) { return r.status === "严格一致"; }).length;
+    const tol = rc.filter(function (r) { return r.status === "容差内通过"; }).length;
+    const bad = rc.filter(function (r) { return r.status === "不一致"; }).length;
+    const miss = rc.filter(function (r) { return r.status === "缺数据未校验"; }).length;
+    $("#reconIntro").innerHTML = "勾稽是「先检查数据能不能互相对上」的一步，不等于全部字段都识别正确。"
+      + "下面 " + rc.length + " 条关系全部用解析出的原始数字当场复算：严格一致 " + strict + " 条、容差内通过 " + tol
+      + " 条、不一致 " + bad + " 条、缺数据未校验 " + miss + " 条。"
+      + '<div class="recon-caveat">这些勾稽关系未发现异常，但不能保证全部字段识别正确。</div>';
     $("#reconList").innerHTML = rc.map(function (r, i) {
-      return '<div class="recon-item"><span class="recon-no">' + (i + 1) + "</span>"
-        + '<div><div class="recon-t">' + esc(r.name) + "</div>"
-        + '<div class="recon-x">左 ' + (r.lhs == null ? "—" : fmtQian(r.lhs)) + "　·　右 "
+      const cls = r.status === "严格一致" ? "ok" : r.status === "容差内通过" ? "tol"
+        : r.status === "不一致" ? "bad" : "miss";
+      const items = (r.items || []).map(function (it) {
+        return esc(it.label) + " " + (it.value == null ? "—" : fmtQian(it.value));
+      }).join("　·　");
+      return '<div class="recon-item recon-' + cls + '"><span class="recon-no">' + (i + 1) + "</span>"
+        + '<div class="recon-main"><div class="recon-t">' + esc(r.name) + "</div>"
+        + '<div class="recon-x"><b>公式</b> ' + esc(r.formula || r.name) + "</div>"
+        + '<div class="recon-x"><b>参与科目</b> ' + (items || "—") + "</div>"
+        + '<div class="recon-x"><b>复算</b> 左 ' + (r.lhs == null ? "—" : fmtQian(r.lhs)) + "　·　右 "
         + (r.rhs == null ? "—" : fmtQian(r.rhs)) + "　·　差 "
-        + (r.diff == null ? "—" : fmtQian(r.diff)) + "</div></div>"
-        + '<span class="recon-mark ' + (r.ok ? "ok" : "") + '">' + esc(r.status) + "</span></div>";
+        + (r.diff == null ? "—" : fmtQian(r.diff)) + "</div>"
+        + '<div class="recon-x"><b>容差标准</b> ' + esc(r.toleranceText || "—")
+        + (r.tolerance != null ? "（本次绝对容差 " + fmtQian(r.tolerance) + " 千元）" : "") + "</div></div>"
+        + '<span class="recon-mark ' + cls + '">' + esc(r.status) + "</span></div>";
     }).join("");
     $("#reconModal").classList.add("on");
   }
 
-  function openBoundary() {
-    const b = S.pack && S.pack.boundaryTests;
-    if (!b) {
-      $("#btTitle").textContent = "边界测试";
-      $("#btIntro").textContent = "四项自检只在已人工核验的公司包上提供（当前：美的集团）。";
-      $("#btList").innerHTML = "";
-      $("#boundaryModal").classList.add("on");
-      return;
+  /* 边界测试：全部调用真实计算逻辑，由用户亲手触发；不展示预先写好的「正确反应」 */
+  function boundaryLive(pack) {
+    const p = pack;
+    const items = [];
+
+    items.push({
+      id: "B1", title: "年报没披露原因时，会不会编？", verdict: "真实检索接口",
+      scenario: "检索「应收账款」变动的年报原文解释（真实调用 /api/cause）",
+      html: '<div class="bt-live" id="btB1Out">尚未运行：点击下方按钮，用当前公司包真实检索；返回 0 条时不会生成推测。</div>'
+        + '<button class="btn tiny" data-bt-run="cause">运行真实检索</button>'
+    });
+
+    const t = turnoverData(p, "ar", { approx: false });
+    const ta = turnoverData(p, "ar", { approx: true });
+    const show = function (x) { return x ? x.turn.toFixed(2) + "× / " + x.days.toFixed(1) + " 天" : "—"; };
+    items.push({
+      id: "B2", title: "上期数据缺失时，会不会硬算？", verdict: "真实调用 turnoverData",
+      scenario: "计算 2022 年应收账款周转天数（需要 2021 年末余额）",
+      html: '<div class="bt-live">'
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">本期（2023）</span> —— '
+        + (t.cur ? "可计算：" + show(t.cur) + "（平均余额 =（2022 末 + 2023 末）÷ 2）" : esc(t.curReason)) + "</span></div>"
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">上期（2022）· 标准模式</span> —— '
+        + (t.prev ? show(t.prev) : '<b class="bt-refuse">拒绝计算</b>：' + esc(t.prevReason)) + "</span></div>"
+        + (S.boundaryApprox && ta.prev
+          ? '<div class="bt-step"><span class="bs">·</span><span><span class="bl">上期 · 近似模式（由你主动开启）</span> —— '
+            + show(ta.prev) + ' <em class="cell-note">近似：以 2022 年末单点余额替代平均余额，单独标注，不混入标准结果</em></span></div>'
+          : "")
+        + "</div>"
+        + '<button class="btn tiny" data-bt-run="approx">' + (S.boundaryApprox ? "关闭近似模式" : "亲手触发：开启近似模式看差异") + "</button>"
+    });
+
+    const rev = mval(p, "is.rev");
+    const cl = mval(p, "bs.contract_liab");
+    let b3;
+    if (rev != null && cl != null) {
+      const clYi = cl / 100000, revQ = rev;
+      b3 = '<div class="bt-live">'
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">原始两行（不同单位表述）</span> —— 营业收入 '
+        + fmtQian(revQ) + " 千元；合同负债 " + fmtYi(cl) + " 亿元（=" + fmtQian(cl) + " 千元）</span></div>"
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">直接相除（错误做法）</span> —— ' + clYi.toFixed(2)
+        + " ÷ " + fmtQian(revQ) + " = " + (clYi / revQ).toExponential(3) + "，量级错 10 万倍</span></div>"
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">统一到千元后相除</span> —— ' + fmtQian(cl) + " ÷ "
+        + fmtQian(revQ) + " = " + (cl / rev * 100).toFixed(2) + "%</span></div></div>";
+    } else {
+      b3 = '<div class="bt-live"><b class="bt-refuse">缺数据，未计算</b>：缺' + (rev == null ? "营业收入" : "合同负债") + "，不做单位换算演示。</div>";
     }
-    $("#btTitle").textContent = b.title;
-    $("#btIntro").textContent = b.intro;
-    $("#btList").innerHTML = b.items.map(function (it) {
+    items.push({ id: "B3", title: "单位不同，会不会直接比？", verdict: "真实换算", scenario: "把「营业收入（千元）」与「合同负债（亿元）」相除", html: b3 });
+
+    const ocf = mval(p, "cf.ocf"), np = mval(p, "is.net_profit"), npp = mval(p, "is.np_parent");
+    let b4;
+    if (ocf != null && np != null) {
+      b4 = '<div class="bt-live">'
+        + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">同口径（推荐）</span> —— 经营现金流 ' + fmtQian(ocf)
+        + " ÷ 合并净利润 " + fmtQian(np) + " = <b>" + (ocf / np).toFixed(4) + "×</b></span></div>"
+        + (npp != null
+          ? '<div class="bt-step"><span class="bs">·</span><span><span class="bl">混用口径（不采用）</span> —— 经营现金流 ' + fmtQian(ocf)
+            + " ÷ 归母净利润 " + fmtQian(npp) + " = " + (ocf / npp).toFixed(4) + "×（分子含少数股东，分母不含）</span></div>"
+            + '<div class="bt-step"><span class="bs">·</span><span><span class="bl">两者差</span> —— ' + ((ocf / np) - (ocf / npp)).toFixed(4)
+            + "×；本工具净现比统一用合并净利润作分母，并在公式旁注明。</span></div>"
+          : '<div class="bt-step"><span class="bs">·</span><span>未解析到归母净利润：不计算归母口径对照，也不静默替代。</span></div>')
+        + "</div>";
+    } else {
+      b4 = '<div class="bt-live"><b class="bt-refuse">缺数据，未计算</b>：缺经营现金流或净利润。</div>';
+    }
+    items.push({ id: "B4", title: "同名指标口径不同，会不会混用？", verdict: "真实口径对照", scenario: "净现比用合并净利润还是归母净利润", html: b4 });
+
+    return items;
+  }
+
+  function renderBoundaryModal() {
+    const b = S.pack && S.pack.boundaryTests;
+    $("#btTitle").textContent = (b && b.title) || "边界测试";
+    $("#btIntro").textContent = "下面四项都直接调用当前公司包的真实计算或检索逻辑，由你亲手触发；"
+      + "缺数据时工具会拒绝计算并写明原因，不会用近似值补齐。";
+    $("#btList").innerHTML = S.pack ? boundaryLive(S.pack).map(function (it) {
       return '<div class="bt-item"><div class="bt-top"><span class="bt-no">' + esc(it.id) + "</span>"
         + '<span class="bt-t">' + esc(it.title) + '</span><span class="bt-verdict">' + esc(it.verdict) + "</span></div>"
-        + '<div class="bt-scenario">' + esc(it.scenario) + "</div>"
-        + it.steps.map(function (s) {
-            return '<div class="bt-step"><span class="bs">·</span><span><span class="bl">' + esc(s.label)
-              + "</span> —— " + esc(s.result)
-              + (s.anchor ? '<span class="bt-link" data-anchor="' + esc(s.anchor) + '">看原文</span>' : "") + "</span></div>";
-          }).join("")
-        + '<div class="bt-resp"><b>工具反应：</b>' + esc(it.response) + "</div></div>";
-    }).join("");
+        + '<div class="bt-scenario">' + esc(it.scenario) + "</div>" + it.html + "</div>";
+    }).join("") : "";
+  }
+
+  function openBoundary() {
+    renderBoundaryModal();
     $("#boundaryModal").classList.add("on");
+  }
+
+  function runBoundaryAction(kind) {
+    if (kind === "approx") {
+      S.boundaryApprox = !S.boundaryApprox;
+      renderBoundaryModal();
+      return;
+    }
+    if (kind === "cause") {
+      const pack = S.pack;
+      if (!pack) return;
+      const out = document.getElementById("btB1Out");
+      if (!out) return;
+      out.textContent = "正在调用 /api/cause …";
+      const q = causeQuery("bs.ar", "应收账款");
+      fetch("/api/cause?pack=" + encodeURIComponent(pack.id) + "&q=" + encodeURIComponent(q) + "&limit=3")
+        .then(function (r) { return r.ok ? r.json() : { items: [] }; })
+        .then(function (j) {
+          const items = (j && j.items) || [];
+          if (!items.length) {
+            out.innerHTML = '<div class="bt-resp"><b>真实返回 0 条：</b>未检索到原因句，工具不生成推测（尚未搜索到，不代表公司未披露）。</div>';
+            return;
+          }
+          out.innerHTML = '<div class="bt-resp"><b>真实返回 ' + items.length + " 条原文：</b></div>"
+            + items.map(function (it) {
+                return '<div class="dt-quote"><p>' + esc(it.text) + "</p>"
+                  + '<span class="src">年报第 ' + esc(it.printedPage || it.pdfPage) + " 页</span></div>";
+              }).join("");
+        })
+        .catch(function () {
+          out.innerHTML = '<div class="bt-resp"><b>检索失败：</b>无法验证，不生成推测。</div>';
+        });
+    }
   }
 
   function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove("on"); }
@@ -4996,7 +5429,7 @@
       const r = rows.find(function (x) { return x.key === key; });
       return r && r[field] != null ? r[field] : null;
     };
-    const rev = pick(is, "rev", "cur") != null ? pick(is, "rev", "cur") : pick(is, "rev_total", "cur");
+    const rev = pick(is, "rev", "cur");
     const cost = pick(is, "cost", "cur");
     // 部分年报把成本列示为负数（括号表示），毛利率与周转率取绝对值
     const cogs = cost == null ? null : Math.abs(cost);
@@ -5228,7 +5661,7 @@
       same.push("期间、单位、口径一致：" + cal[0].values[0] + " · " + cal[1].values[0] + " · " + cal[2].values[0] + "。");
     }
     const revChg = packs.map(function (p) {
-      const r = rowOf(p, "is", "rev") || rowOf(p, "is", "rev_total");
+      const r = rowOf(p, "is", "rev");
       return r && r.cur != null && r.prev ? r.cur / r.prev - 1 : null;
     });
     if (revChg.every(function (v) { return v != null && v > 0; })) same.push("营业收入同比均为正增长。");
@@ -5438,9 +5871,9 @@
         const comp = x.d && x.d.composition;
         const ok = comp && comp.status === "found";
         let c = '<div class="cmpd-col"><div class="cmpd-col-h">' + esc(leaf(x))
-          + (ok ? '<span>附注第 ' + comp.printed + " 页</span>" : "<span>未披露</span>") + "</div>";
+          + (ok ? '<span>附注第 ' + comp.printed + " 页</span>" : '<span>' + esc(statusLabel(comp && comp.statusKey)) + "</span>") + "</div>";
         if (!ok) {
-          c += '<div class="cmpd-miss">这份年报没有单列二级科目。</div>';
+          c += '<div class="cmpd-miss">' + esc(statusLabel(comp && comp.statusKey)) + '：这份年报未提取到二级科目明细。</div>';
         } else {
           const selfRow = comp.rows.find(function (r) {
             return String(r.label || "").replace(/\s/g, "") === String(title).replace(/\s/g, "");
@@ -5449,7 +5882,7 @@
           c += '<table class="cmpd-sub"><thead><tr><th>二级科目</th><th class="n">本期</th><th class="n">占比</th></tr></thead><tbody>'
             + comp.rows.map(function (r) {
                 return "<tr><td>" + esc(r.label) + '</td><td class="n">'
-                  + (r.cur == null ? "未披露" : fmtQian(r.cur)) + '</td><td class="n muted">'
+                  + (r.cur == null ? '<span class="nil">—</span>' : fmtQian(r.cur)) + '</td><td class="n muted">'
                   + ((r.cur == null || !base) ? "—" : (r.cur / base * 100).toFixed(1) + "%") + "</td></tr>";
               }).join("") + "</tbody></table>";
         }
@@ -5509,174 +5942,415 @@
     return h + "</div>";
   }
 
-/* ============ 待插入：观点核验 ============ */
-  /* 观点 → 在年报数字里找支持与反对的证据；没有对应关系就两边都不写 */
-  const CLAIM_TOPICS = [
-    { id: "rev", kw: ["收入", "营收", "规模", "扩张"], good: 1, label: "营业收入",
-      calc: function (p) {
-        const r = srow(p, "is", "rev_total") || srow(p, "is", "rev");
-        if (!r || r.cur == null || !r.prev) return null;
-        const g = r.cur / r.prev - 1;
-        return { delta: g, text: "营业收入 " + fmtQian(r.cur) + " 千元，同比 " + sg(g), r: r };
-      } },
-    { id: "np", kw: ["利润", "净利润", "盈利", "业绩", "赚钱"], good: 1, label: "归母净利润",
-      calc: function (p) {
-        const r = srow(p, "is", "np_parent") || srow(p, "is", "net_profit");
-        if (!r || r.cur == null || !r.prev) return null;
-        const g = r.cur / r.prev - 1;
-        return { delta: g, text: "归母净利润 " + fmtQian(r.cur) + " 千元，同比 " + sg(g), r: r };
-      } },
-    { id: "gm", kw: ["毛利", "盈利"], good: 1, label: "毛利率",
-      calc: function (p) {
-        const rev = firstOf(p, "is", ["rev_total", "rev"]);
-        const rev0 = firstOf(p, "is", ["rev_total", "rev"], "prev");
-        const cs = srow(p, "is", "cost");
-        if (!rev || !rev0 || !cs || cs.cur == null || cs.prev == null) return null;
-        const m = (rev - Math.abs(cs.cur)) / rev, m0 = (rev0 - Math.abs(cs.prev)) / rev0;
-        return { delta: m - m0, text: "毛利率 " + pct(m) + "，上期 " + pct(m0) + "（" + (m - m0 >= 0 ? "+" : "") + ((m - m0) * 100).toFixed(2) + "pp）", r: cs };
-      } },
-    { id: "nm", kw: ["净利率", "利润率", "盈利质量", "盈利"], good: 1, label: "净利率",
-      calc: function (p) {
-        const rev = firstOf(p, "is", ["rev_total", "rev"]);
-        const rev0 = firstOf(p, "is", ["rev_total", "rev"], "prev");
-        const np = srow(p, "is", "net_profit");
-        if (!rev || !rev0 || !np || np.cur == null || np.prev == null) return null;
-        const m = np.cur / rev, m0 = np.prev / rev0;
-        return { delta: m - m0, text: "净利率 " + pct(m) + "，上期 " + pct(m0) + "（" + (m - m0 >= 0 ? "+" : "") + ((m - m0) * 100).toFixed(2) + "pp）", r: np };
-      } },
-    { id: "roe", kw: ["roe", "净资产收益率", "回报", "股东", "盈利"], good: 1, label: "ROE",
-      calc: function (p) {
-        const d = dupont(p);
-        if (!d || !d.cur || !d.prev) return null;
-        return { delta: d.cur.roe - d.prev.roe, text: "ROE " + pct(d.cur.roe) + "，上期 " + pct(d.prev.roe) + "（" + (d.cur.roe - d.prev.roe >= 0 ? "+" : "") + ((d.cur.roe - d.prev.roe) * 100).toFixed(2) + "pp）", r: srow(p, "is", "np_parent") || srow(p, "is", "net_profit") };
-      } },
-    { id: "ocf", kw: ["现金流", "经营现金", "含金量", "收现"], good: 1, label: "经营现金流",
-      calc: function (p) {
-        const r = srow(p, "cf", "ocf");
-        if (!r || r.cur == null || !r.prev) return null;
-        const g = r.cur / r.prev - 1;
-        return { delta: g, text: "经营活动现金流量净额 " + fmtQian(r.cur) + " 千元，同比 " + sg(g), r: r };
-      } },
-    { id: "ar", kw: ["应收", "回款", "赊销", "账款"], good: -1, label: "应收账款",
-      calc: function (p) {
-        const ar = srow(p, "bs", "ar");
-        const rev = srow(p, "is", "rev_total") || srow(p, "is", "rev");
-        if (!ar || ar.cur == null || !ar.prev || !rev || rev.cur == null || !rev.prev) return null;
-        const g = ar.cur / ar.prev - 1, gr = rev.cur / rev.prev - 1;
-        return { delta: g - gr, text: "应收账款 " + fmtQian(ar.cur) + " 千元，增 " + pct(g) + "；营业收入增 " + pct(gr) + "，应收" + (g >= gr ? "快 " : "慢 ") + (Math.abs(g - gr) * 100).toFixed(2) + "pp", r: ar };
-      } },
-    { id: "inv", kw: ["存货", "库存", "周转"], good: -1, label: "存货",
-      calc: function (p) {
-        const inv = srow(p, "bs", "inventory");
-        const cs = srow(p, "is", "cost");
-        if (!inv || inv.cur == null || !inv.prev || !cs || cs.cur == null || !cs.prev) return null;
-        const g = inv.cur / inv.prev - 1, gc = Math.abs(cs.cur) / Math.abs(cs.prev) - 1;
-        return { delta: g - gc, text: "存货 " + fmtQian(inv.cur) + " 千元，增 " + pct(g) + "；营业成本增 " + pct(gc) + "，存货" + (g >= gc ? "快 " : "慢 ") + (Math.abs(g - gc) * 100).toFixed(2) + "pp", r: inv };
-      } },
-    { id: "debt", kw: ["负债", "杠杆", "偿债", "债务"], good: -1, label: "资产负债率",
-      calc: function (p) {
-        const a = srow(p, "bs", "assets_total"), l = srow(p, "bs", "liab_total");
-        if (!a || !l || a.cur == null || !a.prev || l.cur == null || l.prev == null) return null;
-        const d = l.cur / a.cur, d0 = l.prev / a.prev;
-        return { delta: d - d0, text: "资产负债率 " + pct(d) + "，上期 " + pct(d0) + "（" + (d - d0 >= 0 ? "+" : "") + ((d - d0) * 100).toFixed(2) + "pp）", r: l };
-      } },
-    { id: "contract", kw: ["订单", "预收", "合同负债", "在手"], good: 1, label: "合同负债",
-      calc: function (p) {
-        const r = srow(p, "bs", "contract_liab");
-        if (!r || r.cur == null || !r.prev) return null;
-        const g = r.cur / r.prev - 1;
-        return { delta: g, text: "合同负债 " + fmtQian(r.cur) + " 千元，同比 " + sg(g), r: r };
-      } },
-    { id: "rd", kw: ["研发", "创新", "技术"], good: 1, label: "研发费用",
-      calc: function (p) {
-        const r = srow(p, "is", "rd");
-        if (!r || r.cur == null || !r.prev) return null;
-        const g = Math.abs(r.cur) / Math.abs(r.prev) - 1;
-        return { delta: g, text: "研发费用 " + fmtQian(Math.abs(r.cur)) + " 千元，同比 " + sg(g), r: r };
-      } },
-    { id: "div", kw: ["分红", "股利", "派息", "回报"], good: 1, label: "现金分红",
-      calc: function (p) {
-        const r = srow(p, "cf", "dividend_pay");
-        if (!r || r.cur == null) return null;
-        return { delta: Math.abs(r.cur) > 0 ? 1 : -1, text: "分配股利、利润或偿付利息支付的现金 " + fmtQian(Math.abs(r.cur)) + " 千元", r: r };
-      } }
-  ];
+  /* ============ 观点核验：先拆命题，再找证据 ============
+     纪律：否定句按否定后的方向核验；复合句逐分句核验；因果/必然句拆出独立命题并标「超出核验范围」。
+     结果只分四类：支持 / 反驳 / 证据不足 / 超出核验范围。 */
+  const CLAIM_VERDICT = {
+    support: "支持",
+    refute: "反驳",
+    insufficient: "证据不足",
+    out_of_scope: "超出核验范围"
+  };
 
   function sg(v) { return (v >= 0 ? "+" : "(") + (Math.abs(v) * 100).toFixed(2) + (v >= 0 ? "%" : "%)"); }
 
-  function claimEvidence(claim, packs) {
-    const t = String(claim || "").toLowerCase();
-    const dir = /增长|上升|提高|扩大|增加|提升/.test(claim) ? 1
-      : /下降|下滑|减少|收窄|萎缩|降低/.test(claim) ? -1 : 0;
-    const senti = /改善|向好|强劲|稳健|优秀|领先|充裕|健康|良性|扎实/.test(claim) ? 1
-      : /恶化|承压|乏力|亏损|风险|变差|紧张|虚高/.test(claim) ? -1 : 0;
-    const topics = CLAIM_TOPICS.filter(function (x) {
-      return x.kw.some(function (k) { return t.indexOf(k) >= 0; });
-    });
-    const st = { support: [], oppose: [], checked: 0, topics: topics.map(function (x) { return x.label; }) };
-    if (!topics.length) return st;
-    packs.forEach(function (p) {
-      topics.forEach(function (x) {
-        const m = x.calc(p);
-        if (!m || m.delta == null) return;
-        st.checked += 1;
-        let want = 0;
-        if (dir !== 0) want = dir;
-        else if (senti !== 0) want = senti * x.good;
-        if (!want) return;
-        const sign = m.delta > 0 ? 1 : m.delta < 0 ? -1 : 0;
-        if (!sign) return;
-        const side = sign === want ? "support" : "oppose";
-        st[side].push({
-          company: (p.company && (p.company.short || p.company.name)) || p.id,
-          label: x.label, text: m.text,
-          page: m.r ? (m.r.printed || m.r.page) : null,
-          anchor: m.r ? m.r.anchor : null
-        });
+  function snapRow(pack, id) {
+    const r = mrow(pack, id), d = mdef(id);
+    if (!r || r.cur == null || r.prev == null || r.prev === 0) return null;
+    const cur = r.cur, prev = r.prev, delta = cur / prev - 1;
+    return {
+      packId: pack.id, company: cmpName(pack), label: d.label, field: d.field,
+      metricId: id, metricId2: null, cur: cur, prev: prev, delta: delta, deltaKind: "growth",
+      deltaText: sg(delta), text: d.label + " " + fmtQian(cur) + " 千元（上期 " + fmtQian(prev) + " 千元），同比 " + sg(delta),
+      formula: "（本期 − 上期）÷ 上期；本期取" + d.field,
+      anchor: r.anchor, page: r.printed || r.page, rawName: r.name
+    };
+  }
+
+  function snapComputed(pack, kind) {
+    const A = function (v) { return v == null ? null : Math.abs(v); };
+    const base = { packId: pack.id, company: cmpName(pack), deltaKind: "pp" };
+    if (kind === "gm") {
+      const r1 = mrow(pack, "is.rev"), r2 = mrow(pack, "is.cost");
+      if (!r1 || !r2 || r1.cur == null || r1.prev == null || r2.cur == null || r2.prev == null) return null;
+      const cur = (r1.cur - A(r2.cur)) / r1.cur, prev = (r1.prev - A(r2.prev)) / r1.prev;
+      return Object.assign(base, {
+        label: "毛利率", field: "利润表「营业收入」「营业成本」行", metricId: "is.rev", metricId2: "is.cost",
+        cur: cur, prev: prev, delta: cur - prev,
+        formula: "（营业收入 − 营业成本）÷ 营业收入；成本取绝对值",
+        anchor: r1.anchor, page: r1.printed || r1.page
       });
+    }
+    if (kind === "nm") {
+      const r1 = mrow(pack, "is.net_profit"), r2 = mrow(pack, "is.rev");
+      if (!r1 || !r2 || r1.cur == null || r1.prev == null || r2.cur == null || r2.prev == null) return null;
+      const cur = r1.cur / r2.cur, prev = r1.prev / r2.prev;
+      return Object.assign(base, {
+        label: "净利率（合并口径）", field: "利润表「净利润」「营业收入」行", metricId: "is.net_profit", metricId2: "is.rev",
+        cur: cur, prev: prev, delta: cur - prev,
+        formula: "净利润 ÷ 营业收入",
+        anchor: r1.anchor, page: r1.printed || r1.page
+      });
+    }
+    if (kind === "roe") {
+      const d = dupont(pack);
+      if (!d || !d.cur || d.cur.missing || !d.prev || d.prev.missing) return null;
+      const r1 = mrow(pack, "is.np_parent") || mrow(pack, "is.net_profit");
+      return Object.assign(base, {
+        label: d.cur.substituted ? "期末权益口径 ROE（替代口径）" : "期末权益口径 ROE（归母）",
+        field: "利润表「归属于母公司股东的净利润」行 / 资产负债表「归属于母公司股东权益合计」行",
+        metricId: "is.np_parent", metricId2: "bs.equity_parent",
+        cur: d.cur.roe, prev: d.prev.roe, delta: d.cur.roe - d.prev.roe,
+        formula: "归母净利润 ÷ 期末归母权益（分子分母成对取数）",
+        anchor: r1 ? r1.anchor : null, page: r1 ? (r1.printed || r1.page) : null
+      });
+    }
+    if (kind === "lev") {
+      const l = mrow(pack, "bs.liab_total"), a = mrow(pack, "bs.assets_total");
+      if (!l || !a || l.cur == null || l.prev == null || a.cur == null || a.prev == null) return null;
+      const cur = l.cur / a.cur, prev = l.prev / a.prev;
+      return Object.assign(base, {
+        label: "资产负债率", field: "资产负债表「负债合计」「资产总计」行", metricId: "bs.liab_total", metricId2: "bs.assets_total",
+        cur: cur, prev: prev, delta: cur - prev, formula: "负债合计 ÷ 资产总计",
+        anchor: l.anchor, page: l.printed || l.page
+      });
+    }
+    if (kind === "cash_ratio") {
+      const cs = mrow(pack, "cf.cash_sales"), rev = mrow(pack, "is.rev");
+      if (!cs || !rev || cs.cur == null || cs.prev == null || rev.cur == null || rev.prev == null) return null;
+      const cur = cs.cur / rev.cur, prev = cs.prev / rev.prev;
+      return Object.assign(base, {
+        label: "收现比", field: "现金流量表「销售商品、提供劳务收到的现金」行 / 利润表「营业收入」行",
+        metricId: "cf.cash_sales", metricId2: "is.rev",
+        cur: cur, prev: prev, delta: cur - prev, formula: "销售商品、提供劳务收到的现金 ÷ 营业收入",
+        anchor: cs.anchor, page: cs.printed || cs.page
+      });
+    }
+    return null;
+  }
+
+  function snapMetric(pack, id) {
+    if (id.indexOf("computed:") === 0) return snapComputed(pack, id.slice(9));
+    return snapRow(pack, id);
+  }
+  function snapPhrase(sn) {
+    if (sn.deltaKind === "pp") {
+      return sn.label + " " + pct(sn.cur) + "（上期 " + pct(sn.prev) + "，"
+        + (sn.delta >= 0 ? "+" : "") + (sn.delta * 100).toFixed(2) + "pp）";
+    }
+    return sn.text;
+  }
+  function snapEvidence(sn) {
+    return {
+      company: sn.company, packId: sn.packId, label: sn.label, text: snapPhrase(sn),
+      field: sn.field, formula: sn.formula,
+      anchor: sn.anchor, page: sn.page, metricId: sn.metricId, metricId2: sn.metricId2
+    };
+  }
+
+  /* 科目词 → 绑定字段；「利润」未指明口径时同时核验归母与合并两个字段 */
+  const CLAIM_TERMS = [
+    { re: /营业总收入/, ids: ["is.rev_total"] },
+    { re: /营业收入|营收/, ids: ["is.rev"] },
+    { re: /归母净利润|归属于母公司股东的净利润|归母净利/, ids: ["is.np_parent"] },
+    { re: /净利润/, ids: ["is.net_profit"] },
+    { re: /利润总额/, ids: ["is.total_profit"] },
+    { re: /营业利润/, ids: ["is.op_profit"] },
+    { re: /毛利率|毛利/, ids: ["computed:gm"] },
+    { re: /净利率/, ids: ["computed:nm"] },
+    { re: /ROE|净资产收益率/i, ids: ["computed:roe"] },
+    { re: /资产负债率|负债率/, ids: ["computed:lev"] },
+    { re: /收现比/, ids: ["computed:cash_ratio"] },
+    { re: /经营现金流|经营活动.{0,8}现金流量净额|经营现金/, ids: ["cf.ocf"] },
+    { re: /应收账款|应收款|应收/, ids: ["bs.ar"] },
+    { re: /存货|库存/, ids: ["bs.inventory"] },
+    { re: /合同负债|预收款|预收/, ids: ["bs.contract_liab"] },
+    { re: /研发费用|研发投入|研发/, ids: ["is.rd"] },
+    { re: /营业成本|成本/, ids: ["is.cost"] },
+    { re: /销售费用/, ids: ["is.selling"] },
+    { re: /管理费用/, ids: ["is.admin"] },
+    { re: /现金流|现金/, ids: ["cf.ocf"] },
+    { re: /利润/, ids: ["is.np_parent", "is.net_profit"], ambiguous: "「利润」未指明口径，按归母净利润与合并净利润分别核验" },
+    { re: /收入/, ids: ["is.rev"] }
+  ];
+  function findMetrics(text) {
+    const s = String(text || "");
+    for (let i = 0; i < CLAIM_TERMS.length; i++) {
+      if (CLAIM_TERMS[i].re.test(s)) return CLAIM_TERMS[i];
+    }
+    return null;
+  }
+
+  const POS_RE = /(增长|上升|提高|提升|增加|扩大|改善|走强|变好)/;
+  const NEG_RE = /(下降|下滑|减少|降低|收窄|萎缩|恶化|变差|走弱|承压)/;
+  function parseDirection(clause) {
+    const pm = clause.match(POS_RE), nm = clause.match(NEG_RE);
+    let dir = 0, m = null;
+    if (pm && (!nm || pm.index <= nm.index)) { dir = 1; m = pm; }
+    else if (nm) { dir = -1; m = nm; }
+    if (!dir) return null;
+    const before = clause.slice(Math.max(0, m.index - 8), m.index);
+    const neg = /(没有|没|未|不|无|并未|尚未|并非|不再|不会|不能)(?:出现|能|会|明显|继续|同步|再)?\s*$/.test(before);
+    const certain = /(一定|必然|肯定|必定|必然导致|一定会|必然会)/.test(clause);
+    return { dir: dir, neg: neg, certain: certain };
+  }
+
+  function evalSnapDirection(sn, dir, neg) {
+    const g = sn.delta;
+    const th = sn.deltaKind === "pp" ? 0.0005 : 0.005;
+    let v;
+    if (neg) v = dir > 0 ? (g <= th ? "support" : "refute") : (g >= -th ? "support" : "refute");
+    else v = dir > 0 ? (g > th ? "support" : g < -th ? "refute" : "insufficient")
+      : (g < -th ? "support" : g > th ? "refute" : "insufficient");
+    let why;
+    if (sn.deltaKind === "pp") {
+      const d = (sn.delta * 100).toFixed(2) + "pp";
+      if (neg) why = dir > 0 ? (v === "support" ? "较上期 " + d + "，没有上升，与说法一致。" : "较上期 " + d + "，并非没有上升，与说法相反。")
+        : (v === "support" ? "较上期 " + d + "，没有下降，与说法一致。" : "较上期 " + d + "，并非没有下降，与说法相反。");
+      else why = v === "support" ? "较上期 " + d + "，方向一致。" : v === "refute" ? "较上期 " + d + "，方向相反。" : "较上期变化接近持平（" + d + "），证据不足。";
+    } else {
+      const gs = sg(g);
+      if (neg) why = dir > 0 ? (v === "support" ? "实际同比 " + gs + "，没有增长，与说法一致。" : "实际同比 " + gs + "，并非没有增长，与说法相反。")
+        : (v === "support" ? "实际同比 " + gs + "，没有下降，与说法一致。" : "实际同比 " + gs + "，并非没有下降，与说法相反。");
+      else why = v === "support" ? "实际同比 " + gs + "，方向一致。" : v === "refute" ? "实际同比 " + gs + "，方向相反。" : "实际同比 " + gs + "，接近持平（±0.5% 以内），证据不足。";
+    }
+    return { verdict: v, why: why };
+  }
+
+  function evalDirectionProp(text, term, d, packs) {
+    const evidences = [];
+    const notes = [];
+    const packVerdicts = [];
+    packs.forEach(function (p) {
+      const vs = [];
+      term.ids.forEach(function (id) {
+        const sn = snapMetric(p, id);
+        if (!sn) {
+          evidences.push({ company: cmpName(p), packId: p.id, label: mdef(id).label, text: "缺本期或上期字段，无法计算", field: mdef(id).field, formula: "", anchor: null, page: null, metricId: id, metricId2: null });
+          vs.push("insufficient");
+          notes.push("缺" + mdef(id).label + "本期或上期字段，无法计算");
+          return;
+        }
+        const r = evalSnapDirection(sn, d.dir, d.neg);
+        vs.push(r.verdict);
+        evidences.push(snapEvidence(sn));
+        notes.push(sn.label + "：" + r.why);
+      });
+      let pv = "insufficient";
+      if (vs.every(function (x) { return x === "support"; })) pv = "support";
+      else if (vs.every(function (x) { return x === "refute"; })) pv = "refute";
+      else if (vs.some(function (x) { return x === "refute"; }) && vs.some(function (x) { return x === "support"; })) {
+        pv = "insufficient";
+        notes.push("两个口径方向不一致，不能合并为同一结论");
+      }
+      packVerdicts.push(pv);
     });
-    return st;
+    let verdict = "insufficient";
+    if (packVerdicts.length && packVerdicts.every(function (x) { return x === "support"; })) verdict = "support";
+    else if (packVerdicts.length && packVerdicts.every(function (x) { return x === "refute"; })) verdict = "refute";
+    else if (packVerdicts.length > 1) notes.push("不同公司方向不一致，见分项证据");
+    const clean = d.certain ? text.replace(/一定(会|能|要)?|必然(会|能|要)?|肯定(会|能|要)?|必定(会|能|要)?/g, "").trim() : text;
+    return {
+      raw: text,
+      text: d.certain ? clean + "（方向命题；「一定/必然」另列）" : text,
+      type: "metric", verdict: verdict,
+      explain: (term.ambiguous ? term.ambiguous + "。" : "") + notes.map(function (x) { return String(x).replace(/[。；]+$/, ""); }).join("；") + "。"
+        + (d.neg ? "（已识别否定词，按否定后的方向核验）" : "")
+        + (d.certain ? "；「一定/必然」等必然性表述不能由单期数据证明，已单列为超出核验范围的命题" : ""),
+      evidence: evidences
+    };
+  }
+
+  function evalCompareProp(text, termA, termB, op, packs) {
+    const faster = /快于|高于|超过|大于|领先于/.test(op);
+    const growthMode = /快于|慢于/.test(op) || /增长|增速|涨幅/.test(text);
+    const evidences = [];
+    const notes = [];
+    const vs = [];
+    packs.forEach(function (p) {
+      const a = snapMetric(p, termA.ids[0]), b = snapMetric(p, termB.ids[0]);
+      if (!a || !b) {
+        notes.push("缺" + mdef(termA.ids[0]).label + "或" + mdef(termB.ids[0]).label + "本期/上期字段，无法比较");
+        vs.push("insufficient");
+        return;
+      }
+      evidences.push(snapEvidence(a), snapEvidence(b));
+      const va = growthMode ? a.delta : a.cur;
+      const vb = growthMode ? b.delta : b.cur;
+      const diff = va - vb;
+      const th = (a.deltaKind === "pp" || b.deltaKind === "pp") && !growthMode ? 0.0005 : 0.001;
+      if (Math.abs(diff) <= th) {
+        vs.push("insufficient");
+        notes.push(a.label + "与" + b.label + "基本持平，无法判断" + op);
+        return;
+      }
+      const ok = faster ? diff > 0 : diff < 0;
+      vs.push(ok ? "support" : "refute");
+      const dTxt = growthMode
+        ? (a.label + "同比 " + sg(a.delta) + "，" + b.label + "同比 " + sg(b.delta) + "，" + (diff >= 0 ? "快 " : "慢 ") + Math.abs(diff * 100).toFixed(2) + " 个百分点")
+        : (a.label + " " + pct(a.cur) + "，" + b.label + " " + pct(b.cur) + "，相差 " + Math.abs(diff * 100).toFixed(2) + " 个百分点");
+      notes.push(dTxt + "；与「" + op + "」" + (ok ? "一致" : "相反"));
+    });
+    let verdict = "insufficient";
+    if (vs.length && vs.every(function (x) { return x === "support"; })) verdict = "support";
+    else if (vs.length && vs.every(function (x) { return x === "refute"; })) verdict = "refute";
+    return { text: text, type: "compare", verdict: verdict, explain: notes.join("；") + "。", evidence: evidences };
+  }
+
+  function evalProposition(clause, packs) {
+    const txt = String(clause || "").trim().replace(/[？?。！!]+$/, "");
+    if (!txt) return null;
+    const cmp = txt.match(/^(.+?)(快于|慢于|高于|低于|超过|小于|大于|领先于|落后于)(.+)$/);
+    if (cmp) {
+      const A = findMetrics(cmp[1]), B = findMetrics(cmp[3]);
+      if (A && B) return evalCompareProp(txt, A, B, cmp[2], packs);
+    }
+    const d = parseDirection(txt);
+    const M = findMetrics(txt);
+    if (d && M) return evalDirectionProp(txt, M, d, packs);
+    if (M && !d) {
+      return {
+        text: txt, type: "metric", verdict: "insufficient",
+        explain: "这句话提到了「" + mdef(M.ids[0]).label + "」，但没有给出可核验的方向（增长/下降/快于等），无法判断支持或反驳。",
+        evidence: []
+      };
+    }
+    if (/改善|向好|强劲|稳健|优秀|领先|充裕|健康|良性|扎实|恶化|承压|乏力|变差|紧张|虚高|全面|显著/.test(txt)) {
+      return {
+        text: txt, type: "qualitative", verdict: "out_of_scope",
+        explain: "这是评价性表述，没有可复算的字段或方向；本报告只核验可计算的财务事实。",
+        evidence: []
+      };
+    }
+    return {
+      text: txt, type: "unparsed", verdict: "insufficient",
+      explain: "未能把这句话对应到三表字段；可换成含具体科目与方向的说法，或点下方结构化问题。",
+      evidence: []
+    };
+  }
+
+  function verifyClaim(raw, packs) {
+    const text = String(raw || "").trim();
+    const clauses = text.split(/[，,；;。！？!?]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    const out = [];
+    const CAUSAL_HEAD = /^(?:这|那|能|可以|是否|就|可见)?(说明|意味着|证明|表明|可见|因此|所以|从而|导致|使得|必然导致)(.*)$/;
+    const CAUSAL_MID = /^(.+?)(说明|意味着|证明|表明|导致|使得|必然导致|因此|所以|从而)(.+)$/;
+
+    clauses.forEach(function (c) {
+      const head = c.match(CAUSAL_HEAD);
+      if (head && out.length && out[out.length - 1].type !== "causal") {
+        const prev = out.pop();
+        const conclText = head[2].trim();
+        const concl = evalProposition(conclText, packs) || {
+          text: conclText, type: "unparsed", verdict: "insufficient",
+          explain: "结论部分无法对应到可核验字段。", evidence: []
+        };
+        out.push(prev, concl, {
+          text: (prev.raw || prev.text) + " " + head[1] + " " + conclText,
+          type: "causal", verdict: "out_of_scope",
+          explain: "「" + head[1] + "」表达的是因果或必然关系。本报告只核验报表数字的方向与同期关系："
+            + "即使两项本期同向变动，也不能证明因果，更不能证明「一定」；需要业务机制、分项拆解与跨期检验等额外证据。",
+          evidence: [].concat(prev.evidence || [], concl.evidence || [])
+        });
+        return;
+      }
+      const mid = c.match(CAUSAL_MID);
+      if (mid && findMetrics(mid[1]) && (findMetrics(mid[3]) || /一定|必然|肯定|必定/.test(mid[3]))) {
+        const p1 = evalProposition(mid[1], packs);
+        const p2 = evalProposition(mid[3], packs);
+        if (p1 && p2) {
+          out.push(p1, p2, {
+            text: mid[1].trim() + " " + mid[2] + " " + mid[3].trim(),
+            type: "causal", verdict: "out_of_scope",
+            explain: "「" + mid[2] + "」表达的是因果或必然关系。本报告只核验报表数字的方向与同期关系："
+              + "即使两项本期同向变动，也不能证明因果，更不能证明「一定」；需要业务机制、分项拆解与跨期检验等额外证据。",
+            evidence: [].concat(p1.evidence || [], p2.evidence || [])
+          });
+          return;
+        }
+      }
+      const p = evalProposition(c, packs);
+      if (p) out.push(p);
+    });
+
+    out.forEach(function (p, i) { p.id = "P" + (i + 1); });
+    const counts = { support: 0, refute: 0, insufficient: 0, out_of_scope: 0 };
+    out.forEach(function (p) { counts[p.verdict] = (counts[p.verdict] || 0) + 1; });
+    return { claim: text, props: out, counts: counts };
   }
 
   function openClaim(claim) {
     const packs = cmpPacks().length ? cmpPacks() : (S.pack ? [S.pack] : []);
     $("#claimTitle").textContent = "「" + claim + "」";
+    const chips = [
+      "营业收入没有增长",
+      "净利润下降，经营现金流增长",
+      "利润增长，说明经营现金流一定增长",
+      "应收账款增速快于营业收入"
+    ];
+    const chipHtml = '<div class="cl-chips"><span>结构化问题（点一下直接核验）：</span>'
+      + chips.map(function (c) {
+          return '<button class="cl-chip" data-claim-chip="' + esc(c) + '">' + esc(c) + "</button>";
+        }).join("") + "</div>";
     if (!packs.length) {
-      $("#claimIntro").textContent = "先在左侧选一个公司包，再来核验观点。";
+      $("#claimIntro").innerHTML = "先在左侧选一个公司包，再来核验观点。" + chipHtml;
       $("#claimBody").innerHTML = "";
-    } else {
-      const ev = claimEvidence(claim, packs);
-      $("#claimIntro").textContent = "在 " + packs.map(function (p) {
-        return (p.company && (p.company.short || p.company.name)) || p.id;
-      }).join(" / ") + " 的年报数字里逐项对照，共核对 " + ev.checked + " 个指标。"
-        + "只写能算出来的：支持与反对各自成列，没有的一侧不出现。";
-      let body = "";
-      const col = function (kind, title, list) {
-        if (!list.length) return "";
-        return '<div class="cl-col ' + kind + '"><div class="cl-h">' + title
-          + '<span>' + list.length + " 条</span></div>"
-          + list.map(function (e) {
-              return '<div class="cl-item"><div class="cl-t"><b>' + esc(e.company) + " · " + esc(e.label) + "</b></div>"
-                + '<div class="cl-x">' + esc(e.text) + "</div>"
-                + (e.anchor ? '<button class="cl-a" data-anchor="' + esc(e.anchor) + '">年报第 ' + esc(e.page) + " 页</button>" : "")
-                + "</div>";
-            }).join("") + "</div>";
-      };
-      body += col("support", "支持的论据", ev.support);
-      body += col("oppose", "反对的论据", ev.oppose);
-      if (!ev.support.length && !ev.oppose.length) {
-        body = '<div class="cl-empty"><b>这份年报里没有能支持或反对它的数字。</b>'
-          + (ev.topics.length ? "与观点相关的指标（" + ev.topics.join("、") + "）在报表里缺少本期或上期数据，无法做方向判断。"
-            : "观点里没有提到可以落到三表中的科目。可以换成：收入、利润、毛利率、净利率、ROE、经营现金流、应收、存货、负债、合同负债、研发、分红。")
-          + "</div>";
-      }
-      body += '<div class="cl-note">证据只取年报三表与附注原文的两期数字，不做行业比较、不引用外部资料；'
-        + "方向由本期对上期算出，金额单位为人民币千元。</div>";
-      $("#claimBody").innerHTML = body;
+      $("#claimModal").classList.add("on");
+      return;
     }
+    const ev = verifyClaim(claim, packs);
+    S.claimResult = { claim: claim, result: ev, packs: packs.map(function (p) { return p.id; }) };
+    $("#claimIntro").innerHTML = "先拆命题，再找证据：在 " + packs.map(function (p) {
+      return esc((p.company && (p.company.short || p.company.name)) || p.id);
+    }).join(" / ") + " 的年报数字里逐条核验。结果分四类：支持 / 反驳 / 证据不足 / 超出核验范围。"
+      + '<div class="cl-counts">'
+      + Object.keys(CLAIM_VERDICT).map(function (k) {
+          return '<span class="cl-count ' + k + '">' + CLAIM_VERDICT[k] + " " + (ev.counts[k] || 0) + "</span>";
+        }).join("") + "</div>" + chipHtml;
+
+    let body = "";
+    if (!ev.props.length) {
+      body = '<div class="cl-empty"><b>没有识别出可核验的命题。</b>请换成含具体科目与方向的说法，或点上方结构化问题。</div>';
+    } else {
+      body += ev.props.map(function (p) {
+        const vk = p.verdict;
+        let h = '<div class="cl-prop cl-' + vk + '"><div class="cl-prop-h">'
+          + '<span class="cl-pid">' + esc(p.id) + '</span>'
+          + '<span class="cl-verdict cl-v-' + vk + '">' + esc(CLAIM_VERDICT[vk]) + "</span>"
+          + '<b class="cl-ptext">' + esc(p.text) + "</b></div>"
+          + '<div class="cl-explain">' + esc(p.explain || "") + "</div>";
+        if (p.evidence && p.evidence.length) {
+          h += '<div class="cl-ev">' + (p.type === "causal" ? '<div class="cl-ev-k">相关数据（仅作同期对照，不构成因果证据）</div>' : "") 
+            + p.evidence.map(function (e) {
+                const metricBtn = e.metricId && e.formula
+                  ? '<button class="cl-a" data-metric="' + esc(e.metricId) + '"'
+                    + (e.metricId2 ? ' data-metric2="' + esc(e.metricId2) + '"' : "")
+                    + ' data-formula="' + esc(e.formula) + '">怎么算</button>'
+                  : "";
+                const anchorBtn = e.anchor
+                  ? '<button class="cl-a" data-anchor="' + esc(e.anchor) + '">看原文' + (e.page ? " · 第 " + esc(e.page) + " 页" : "") + "</button>"
+                  : "";
+                return '<div class="cl-item"><div class="cl-t"><b>' + esc(e.company) + " · " + esc(e.label) + "</b></div>"
+                  + '<div class="cl-x">' + esc(e.text) + "</div>"
+                  + (e.field ? '<div class="cl-field">字段：' + esc(e.field) + "</div>" : "")
+                  + (e.formula ? '<div class="cl-formula">公式：' + esc(e.formula) + "</div>" : "")
+                  + '<div class="cl-acts">' + anchorBtn + metricBtn + "</div></div>";
+              }).join("") + "</div>";
+        } else {
+          h += '<div class="cl-noev">' + (p.type === "unparsed" ? "未匹配到可核验字段。" : "没有可列示的字段证据。") + "</div>";
+        }
+        h += "</div>";
+        return h;
+      }).join("");
+      body += '<div class="cl-note">证据只取年报三表与附注原文的两期数字，不做行业比较、不引用外部资料；'
+        + "方向由本期对上期算出，金额单位为人民币千元。每个字段都写明「怎么算」与「取了哪一行」。</div>";
+      body += '<div class="cl-save"><button class="btn tiny" data-save-claim="1">保存为证据卡</button>'
+        + '<span>把问题、判断、数据、公式、原文页码与信息缺口一起保存</span>'
+        + '<span id="clSaveMsg" class="cl-save-msg"></span></div>';
+    }
+    $("#claimBody").innerHTML = body;
     $("#claimModal").classList.add("on");
   }
-
 
   async function deletePack(pid) {
     const s = S.samples.find(function (x) { return x.id === pid; });
@@ -5706,12 +6380,419 @@
     renderAll();
   }
 
+  /* ============================================================ 跟着证据读（P1 引导任务 + 证据卡） */
+  const CARD_KEY = "fin_evidence_cards_v1";
+  function loadCards() {
+    try { return JSON.parse(localStorage.getItem(CARD_KEY) || "[]") || []; } catch (e) { return []; }
+  }
+  function persistCards() {
+    try { localStorage.setItem(CARD_KEY, JSON.stringify(S.cards || [])); } catch (e) { /* 本地存储不可用时仅保留内存 */ }
+  }
+  function saveCard(card) {
+    S.cards = S.cards || [];
+    S.cards.unshift(card);
+    persistCards();
+  }
+  function deleteCard(id) {
+    S.cards = (S.cards || []).filter(function (c) { return c.id !== id; });
+    persistCards();
+  }
+  function cardSnap(sn) {
+    if (!sn) return { text: "—（缺字段，无法计算）" };
+    return { label: sn.label, text: snapPhrase(sn), anchor: sn.anchor, page: sn.page };
+  }
+  function readTasks(pack) {
+    if (!pack) return [];
+    const rev = snapMetric(pack, "is.rev"), npp = snapMetric(pack, "is.np_parent");
+    const np = snapMetric(pack, "is.net_profit"), ocf = snapMetric(pack, "cf.ocf");
+    const ar = snapMetric(pack, "bs.ar");
+    const d = dupont(pack);
+    const tAr = turnoverData(pack, "ar", {});
+    const cr = snapComputed(pack, "cash_ratio");
+    const prov = pack.drilldowns && pack.drilldowns["bs.ar"] && pack.drilldowns["bs.ar"].provision;
+    const rateC = prov && prov.cur && prov.cur.total ? prov.cur.total.rate : null;
+    const rateP = prov && prov.prev && prov.prev.total ? prov.prev.total.rate : null;
+    const ratio = (ocf && np && np.cur) ? ocf.cur / np.cur : null;
+
+    const t1 = {
+      id: "T1", title: "利润增长，经营现金流也一定增长吗？", sub: "先分清「一定」与「同期同向」",
+      question: "利润增长，经营现金流也一定增长吗？",
+      options: [
+        { id: "yes", label: "一定增长：利润好，现金流自然好" },
+        { id: "no", label: "不一定：同期同向不能证明必然" },
+        { id: "unsure", label: "不确定，需要看数据与调节项" }
+      ],
+      data: [
+        { k: "归母净利润（同比）", v: npp ? fmtQian(npp.cur) + " 千元（" + sg(npp.delta) + "）" : "—", note: "利润表「归属于母公司股东的净利润」行", anchor: npp && npp.anchor, page: npp && npp.page },
+        { k: "净利润（合并口径，同比）", v: np ? fmtQian(np.cur) + " 千元（" + sg(np.delta) + "）" : "—", note: "利润表「净利润」行", anchor: np && np.anchor, page: np && np.page },
+        { k: "经营活动现金流量净额（同比）", v: ocf ? fmtQian(ocf.cur) + " 千元（" + sg(ocf.delta) + "）" : "—", note: "现金流量表「经营活动产生的现金流量净额」行", anchor: ocf && ocf.anchor, page: ocf && ocf.page },
+        { k: "净现比（经营净额 ÷ 合并净利润）", v: ratio == null ? "—" : ratio.toFixed(2) + "×", note: "分母用合并净利润，不用归母净利润" }
+      ],
+      formula: "净利润增速 =（本期 − 上期）÷ 上期；经营现金流增速同理；净现比 = 经营活动现金流量净额 ÷ 净利润（合并口径）",
+      metrics: ["is.np_parent", "is.net_profit", "cf.ocf"],
+      model: "不一定。本期归母净利润同比 " + (npp ? sg(npp.delta) : "—") + "，合并净利润同比 " + (np ? sg(np.delta) : "—")
+        + "，经营活动现金流量净额同比 " + (ocf ? sg(ocf.delta) : "—") + "，两者同期同向增长。"
+        + "但同期同向不能证明因果，更不能证明「一定」：利润与现金流的差额由折旧摊销、减值、应收应付、存货等调节项决定，"
+        + "本期现金流增长也可能来自应付项目增加等时间差。要判断「利润增长是否带来现金流增长」，需看现金流量表补充资料并做跨期检验。",
+      boundary: [
+        "同期同向增长不能证明因果关系，也不能证明「一定」。",
+        "信息缺口：现金流量表补充资料各调节项、跨期（三年以上）数据；公告与业绩说明会未接入。"
+      ],
+      sources: [
+        npp && npp.anchor ? { label: "合并利润表「归属于母公司股东的净利润」", anchor: npp.anchor, page: npp.page } : null,
+        np && np.anchor ? { label: "合并利润表「净利润」", anchor: np.anchor, page: np.page } : null,
+        ocf && ocf.anchor ? { label: "合并现金流量表「经营活动产生的现金流量净额」", anchor: ocf.anchor, page: ocf.page } : null
+      ].filter(Boolean)
+    };
+
+    const arGap = (ar && rev) ? ar.delta - rev.delta : null;
+    const t2 = {
+      id: "T2", title: "应收增长快于收入，能说明信用政策放宽吗？", sub: "相关不等于因果，先看数据再点原文",
+      question: "应收增长快于收入，能说明信用政策放宽吗？",
+      options: [
+        { id: "yes", label: "能：应收比收入涨得快，就是放宽赊销" },
+        { id: "no", label: "不能：只能提示检查信用政策与结算节奏" },
+        { id: "unsure", label: "不确定，需要看账龄、收现比与原文" }
+      ],
+      data: [
+        { k: "应收账款（同比）", v: ar ? fmtQian(ar.cur) + " 千元（" + sg(ar.delta) + "）" : "—", note: "资产负债表「应收账款」行", anchor: ar && ar.anchor, page: ar && ar.page },
+        { k: "营业收入（同比）", v: rev ? fmtQian(rev.cur) + " 千元（" + sg(rev.delta) + "）" : "—", note: "利润表「营业收入」行（不是营业总收入）", anchor: rev && rev.anchor, page: rev && rev.page },
+        { k: "应收增速 − 营业收入增速", v: arGap == null ? "—" : (arGap >= 0 ? "+" : "") + (arGap * 100).toFixed(2) + "pp", note: "仅描述增速差，不直接说明原因" },
+        { k: "应收账款周转天数（本期）", v: tAr && tAr.cur ? tAr.cur.days.toFixed(1) + " 天" : "—", note: "两期平均余额口径；上期缺 2021 年末余额，标准模式不计算" },
+        { k: "收现比", v: cr ? pct(cr.cur) + "（上期 " + pct(cr.prev) + "）" : "—", note: "销售商品、提供劳务收到的现金 ÷ 营业收入" },
+        { k: "坏账计提比例", v: rateC == null ? "—" : pct(rateC) + (rateP != null ? "（上期 " + pct(rateP) + "）" : ""), note: "附注坏账准备合计 ÷ 应收账款原值" }
+      ],
+      formula: "应收增速 =（本期 − 上期）÷ 上期；收现比 = 销售商品、提供劳务收到的现金 ÷ 营业收入；周转天数 = 365 ÷（营业收入 ÷ 平均应收账款）",
+      metrics: ["bs.ar", "is.rev", "cf.cash_sales"],
+      model: "不能直接说明。本期应收账款同比 " + (ar ? sg(ar.delta) : "—") + "，营业收入同比 " + (rev ? sg(rev.delta) : "—")
+        + (arGap != null ? "，应收增速" + (arGap >= 0 ? "快 " : "慢 ") + Math.abs(arGap * 100).toFixed(2) + " 个百分点" : "")
+        + "；收现比 " + (cr ? pct(cr.cur) + "（上期 " + pct(cr.prev) + "）" : "—") + "。"
+        + "应收增长快于收入，提示需要检查信用政策和结算节奏；现有证据不能确认公司通过放宽赊销推动增长，"
+        + "也不能确认坏账风险上升——还需要前五名客户集中度、逾期账龄明细、期后回款与信用政策原文。",
+      boundary: [
+        "应收增速快于收入只提示需要检查信用政策与结算节奏，不能单独证明信用政策放宽。",
+        "信息缺口：前五名客户集中度、逾期账龄明细、期后回款、信用政策原文；附注未披露的业务解释不写成事实。"
+      ],
+      sources: [
+        ar && ar.anchor ? { label: "合并资产负债表「应收账款」", anchor: ar.anchor, page: ar.page } : null,
+        rev && rev.anchor ? { label: "合并利润表「营业收入」", anchor: rev.anchor, page: rev.page } : null
+      ].filter(Boolean)
+    };
+
+    let t3Data, t3Model, t3Sources;
+    if (d && d.cur && !d.cur.missing) {
+      const c = d.cur, q = (d.prev && !d.prev.missing) ? d.prev : null;
+      const eff = q ? [(c.m - q.m) * q.t * q.l, c.m * (c.t - q.t) * q.l, c.m * c.t * (c.l - q.l)] : null;
+      const parts = eff ? [
+        { k: "净利率变化对 ROE 的影响", v: pp(eff[0]) },
+        { k: "总资产周转率变化对 ROE 的影响", v: pp(eff[1]) },
+        { k: "权益乘数变化对 ROE 的影响", v: pp(eff[2]) }
+      ] : [];
+      const maxPart = eff ? parts.slice().sort(function (a, b) { return Math.abs(parseFloat(b.v)) - Math.abs(parseFloat(a.v)); })[0] : null;
+      t3Data = [
+        { k: "期末权益口径 ROE", v: pct(c.roe) + (q ? "（上期 " + pct(q.roe) + "，" + pp(c.roe - q.roe) + "）" : ""), note: "归母净利润 ÷ 期末归母权益" },
+        { k: "净利率（归母）", v: pct(c.m) + (q ? "（上期 " + pct(q.m) + "）" : ""), note: "归母净利润 ÷ 营业收入" },
+        { k: "总资产周转率", v: c.t.toFixed(2) + "×" + (q ? "（上期 " + q.t.toFixed(2) + "×）" : ""), note: "营业收入 ÷ 期末总资产" },
+        { k: "权益乘数", v: c.l.toFixed(2) + "×" + (q ? "（上期 " + q.l.toFixed(2) + "×）" : ""), note: "期末总资产 ÷ 期末归母权益" }
+      ].concat(parts);
+      t3Model = "本期" + c.roeLabel + " " + pct(c.roe) + (q ? "，上期 " + pct(q.roe) + "，变化 " + pp(c.roe - q.roe) : "") + "。"
+        + (eff ? "按三因子拆开：净利率变化贡献 " + pp(eff[0]) + "，总资产周转率变化贡献 " + pp(eff[1]) + "，权益乘数变化贡献 " + pp(eff[2])
+          + "；影响最大的是「" + (maxPart ? maxPart.k.replace("变化对 ROE 的影响", "") : "—") + "」。" : "")
+        + "ROE 是期末权益口径（分子分母成对取数），与券商常用的加权平均 ROE 口径不同；单期变化不能直接外推。"
+        + (c.substituted ? "（注意：" + c.notes.join("；") + "）" : "");
+      t3Sources = [
+        c.npKey === "is.np_parent" && mrow(pack, "is.np_parent") ? { label: "合并利润表「归属于母公司股东的净利润」", anchor: mrow(pack, "is.np_parent").anchor, page: mrow(pack, "is.np_parent").printed || mrow(pack, "is.np_parent").page } : null,
+        mrow(pack, "bs.equity_parent") ? { label: "合并资产负债表「归属于母公司股东权益合计」", anchor: mrow(pack, "bs.equity_parent").anchor, page: mrow(pack, "bs.equity_parent").printed || mrow(pack, "bs.equity_parent").page } : null,
+        rev ? { label: "合并利润表「营业收入」", anchor: rev.anchor, page: rev.page } : null
+      ].filter(Boolean);
+    } else {
+      t3Data = [{ k: "杜邦分解", v: "—（" + dupontMissingText((d && (d.cur || d.prev)) || {}) + "）" }];
+      t3Model = "缺少归母净利润、期末归母权益、营业收入或资产总计，无法计算期末权益口径 ROE；不会用其他字段静默替代。";
+      t3Sources = [];
+    }
+    const t3 = {
+      id: "T3", title: "ROE 变化，究竟是哪项因素在影响？", sub: "用杜邦分解把回报率拆成三因子",
+      question: "ROE 变化，究竟是哪项因素在影响？",
+      options: [
+        { id: "profit", label: "净利率变化" },
+        { id: "turn", label: "总资产周转率变化" },
+        { id: "lev", label: "权益乘数（杠杆）变化" },
+        { id: "unsure", label: "不确定，需要拆开算" }
+      ],
+      data: t3Data,
+      formula: "期末权益口径 ROE = 净利率（归母净利润 ÷ 营业收入）× 总资产周转率（营业收入 ÷ 期末总资产）× 权益乘数（期末总资产 ÷ 期末归母权益）",
+      metrics: ["is.np_parent", "is.rev", "bs.equity_parent", "bs.assets_total"],
+      model: t3Model,
+      boundary: [
+        "ROE 为期末权益口径，年报只给两期，取不到平均权益，与加权平均 ROE 会有差异。",
+        "信息缺口：加权平均净资产收益率（年报可能披露于主要会计数据）、分红与回购对权益的影响、三年以上趋势数据。"
+      ],
+      sources: t3Sources
+    };
+    return [t1, t2, t3];
+  }
+
+  function readStepLabels() {
+    return ["先作判断", "看数据", "点原文", "查公式", "修正判断", "保存证据卡"];
+  }
+  function readTaskOf(pack) {
+    const tasks = readTasks(pack);
+    return tasks.find(function (t) { return t.id === S.read.taskId; }) || null;
+  }
+  function readChoiceLabel(task, id) {
+    const o = (task.options || []).find(function (x) { return x.id === id; });
+    return o ? o.label : "未选择";
+  }
+  function readCardPreview(pack, task) {
+    const initial = readChoiceLabel(task, S.read.initChoice);
+    const finalC = readChoiceLabel(task, S.read.finalChoice);
+    return {
+      id: "card-" + Date.now(),
+      kind: "task", packId: pack.id, company: cmpName(pack), report: pack.report && pack.report.title,
+      taskId: task.id, question: task.question,
+      initialChoice: initial, finalChoice: finalC,
+      judgment: "初始判断：" + initial + "；修正后判断：" + finalC,
+      modelAnswer: task.model,
+      data: (task.data || []).map(function (x) { return x.k + "：" + x.v + (x.note ? "（" + x.note + "）" : ""); }),
+      formula: task.formula,
+      sources: task.sources || [],
+      boundary: task.boundary || [],
+      createdAt: new Date().toLocaleString("zh-CN")
+    };
+  }
+
+  function saveTaskCard() {
+    const pack = S.pack;
+    const task = readTaskOf(pack);
+    if (!pack || !task) return;
+    if (!S.read.initChoice || !S.read.finalChoice) {
+      window.alert("请先完成「先作判断」与「修正判断」两步，再保存证据卡。");
+      return;
+    }
+    saveCard(readCardPreview(pack, task));
+    S.read.step = 6;
+    renderRead();
+  }
+
+  function saveClaimCard() {
+    const cr = S.claimResult;
+    if (!cr) return;
+    const ev = cr.result;
+    const pack = S.pack || cmpPacks()[0] || null;
+    const data = [];
+    const sources = [];
+    const boundary = [];
+    ev.props.forEach(function (p) {
+      data.push(p.id + " " + p.text + " → " + CLAIM_VERDICT[p.verdict] + "：" + p.explain);
+      if (p.verdict === "out_of_scope") boundary.push(p.id + "：" + p.explain);
+      (p.evidence || []).forEach(function (e) {
+        data.push(e.label + "：" + e.text + (e.field ? "（" + e.field + "）" : ""));
+        if (e.anchor) {
+          if (!sources.some(function (s) { return s.anchor === e.anchor && s.company === e.company; })) {
+            sources.push({ label: e.company + " · " + e.label, anchor: e.anchor, page: e.page, company: e.company });
+          }
+        }
+      });
+    });
+    if (!boundary.length) boundary.push("证据只覆盖年报三表与附注两期数字；行业数据、公告与业绩说明会未接入。");
+    saveCard({
+      id: "card-" + Date.now(), kind: "claim",
+      packId: pack ? pack.id : "", company: pack ? cmpName(pack) : "", report: pack && pack.report ? pack.report.title : "",
+      question: cr.claim,
+      judgment: "核验结果：" + Object.keys(CLAIM_VERDICT).filter(function (k) { return ev.counts[k]; })
+        .map(function (k) { return CLAIM_VERDICT[k] + " " + ev.counts[k]; }).join(" / "),
+      modelAnswer: "",
+      data: data, formula: (ev.props.find(function (p) { return p.evidence && p.evidence.length; }) || {}).evidence
+        ? ev.props.filter(function (p) { return p.evidence && p.evidence.length; }).map(function (p) {
+            return p.text + "：" + (p.evidence[0].formula || "");
+          }).join("；") : "见各命题证据字段与公式",
+      sources: sources, boundary: boundary,
+      createdAt: new Date().toLocaleString("zh-CN")
+    });
+    const msg = document.getElementById("clSaveMsg");
+    if (msg) msg.textContent = "已保存证据卡（共 " + (S.cards || []).length + " 张），可在「跟着证据读」底部查看与导出。";
+  }
+
+  function cardsHTML() {
+    const cards = S.cards || [];
+    let h = '<section class="fin-card read-cards"><div class="fin-h"><h2>已保存的证据卡</h2>'
+      + '<span>' + cards.length + ' 张 · 保存在本机浏览器</span></div>';
+    if (!cards.length) {
+      h += '<div class="dt-miss">还没有保存的证据卡。走完任一任务的第 6 步，或在观点核验里点「保存为证据卡」。</div></section>';
+      return h;
+    }
+    h += '<div class="card-list">' + cards.map(function (c) {
+      return '<div class="ecard"><div class="ecard-h"><span class="ecard-kind">' + (c.kind === "claim" ? "观点核验" : "阅读任务") + "</span>"
+        + '<b>' + esc(c.question) + "</b>"
+        + '<button class="btn tiny" data-delcard="' + esc(c.id) + '">删除</button></div>'
+        + '<div class="ecard-meta">' + esc(c.company || "") + (c.report ? " · " + esc(c.report) : "") + " · " + esc(c.createdAt || "") + "</div>"
+        + '<div class="ecard-sec"><span>判断</span><p>' + esc(c.judgment || "") + "</p></div>"
+        + (c.modelAnswer ? '<div class="ecard-sec"><span>参考结论</span><p>' + esc(c.modelAnswer) + "</p></div>" : "")
+        + '<div class="ecard-sec"><span>数据</span><ul>' + (c.data || []).slice(0, 8).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>"
+        + '<div class="ecard-sec"><span>公式</span><p>' + esc(c.formula || "") + "</p></div>"
+        + '<div class="ecard-sec"><span>原文页码</span><div class="ecard-src">' + ((c.sources || []).length
+          ? c.sources.map(function (s) {
+              return '<button class="btn tiny" data-anchor="' + esc(s.anchor) + '">' + esc(s.label || "原文") + " · 第 " + esc(s.page || "") + " 页</button>";
+            }).join("")
+          : "—") + "</div></div>"
+        + '<div class="ecard-sec"><span>信息缺口 / 边界</span><ul>' + (c.boundary || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>"
+        + "</div>";
+    }).join("") + "</div>"
+      + '<div class="read-cards-foot"><button class="btn solid" data-export-cards="1">导出证据卡（含问题→判断→数据→公式→原文页码→信息缺口）</button></div>'
+      + "</section>";
+    return h;
+  }
+
+  function renderRead() {
+    const pack = S.pack;
+    if (!pack) {
+      $("#center").innerHTML = '<div class="hero"><div class="hero-kicker">跟着证据读</div>'
+        + '<h1 class="hero-t">看懂财报，<br>更要查得回去。</h1>'
+        + '<p class="hero-p">用报表、附注和可复算公式，验证你的财务判断。先在左侧选一份公司包。</p></div>';
+      return;
+    }
+    const tasks = readTasks(pack);
+    const task = readTaskOf(pack);
+    let h = '<div class="task-head read-head">'
+      + '<div class="th-meta"><span class="th-no">跟着证据读</span>'
+      + '<span class="th-sub">' + esc(cmpName(pack)) + " · " + esc(pack.report.title) + "</span></div>"
+      + '<h1 class="th-q">看懂财报，更要查得回去。</h1>'
+      + '<p class="th-why">用报表、附注和可复算公式，验证你的财务判断。'
+      + (task ? "当前任务：" + esc(task.title) : "选一个任务，按六步走完：先作判断 → 看数据 → 点原文 → 查公式 → 修正判断 → 保存证据卡。") + "</p>"
+      + '<div class="th-scope">◈ ' + (pack.periods ? pack.periods.cur + " / " + pack.periods.prev : "本期 / 上期")
+      + "　·　合并口径　·　人民币千元　·　解析台与财务数据分析保留为支撑工具</div></div>";
+
+    if (!task) {
+      h += '<div class="read-tasks">' + tasks.map(function (t, i) {
+        return '<button class="read-task" data-read-task="' + esc(t.id) + '">'
+          + '<span class="rt-no">0' + (i + 1) + '</span><span class="rt-body"><b>' + esc(t.title) + "</b>"
+          + '<em>' + esc(t.sub) + '</em><span class="rt-path">先作判断 → 看数据 → 点原文 → 查公式 → 修正判断 → 保存证据卡</span></span></button>';
+      }).join("") + "</div>"
+        + '<div class="fin-note read-note">每个任务只有一条路径，走完会把「问题、判断、数据、公式、原文页码、信息缺口」保存成一张证据卡。'
+        + "不想从任务开始？顶部观点检索框可以直接输入一句话核验；解析台与财务数据分析在顶部切换。</div>";
+    } else {
+      const labels = readStepLabels();
+      const step = S.read.step || 1;
+      h += '<div class="read-run"><div class="read-run-top"><button class="btn tiny" data-read-back="1">← 返回三个任务</button>'
+        + '<b>' + esc(task.title) + '</b></div>'
+        + '<div class="read-steps">' + labels.map(function (lb, i) {
+          const n = i + 1;
+          return '<div class="rstep' + (n === step ? " on" : n < step ? " done" : "") + '">'
+            + '<span>' + n + '</span><em>' + esc(lb) + "</em></div>";
+        }).join("") + "</div>";
+
+      h += '<div class="read-panel">';
+      if (step === 1) {
+        h += '<div class="rp-k">第 1 步 · 先作判断</div><p class="rp-q">' + esc(task.question) + "</p>"
+          + '<div class="rp-opts">' + task.options.map(function (o) {
+            return '<button class="rp-opt' + (S.read.initChoice === o.id ? " on" : "") + '" data-read-opt="init" data-opt="' + esc(o.id) + '">' + esc(o.label) + "</button>";
+          }).join("") + "</div>"
+          + (S.read.initChoice ? '<div class="rp-note">已记录你的初步判断：' + esc(readChoiceLabel(task, S.read.initChoice)) + "。下一步用报表数字核对。</div>" : '<div class="rp-note">先凭直觉选一个，后面可以修正。</div>');
+      } else if (step === 2) {
+        h += '<div class="rp-k">第 2 步 · 看数据</div><p class="rp-q">以下数字全部来自这份年报的三表与附注，可直接复算。</p>'
+          + '<table class="dt-tbl an-tbl"><thead><tr><th>指标</th><th>本期 / 数值</th><th>取数与说明</th></tr></thead><tbody>'
+          + task.data.map(function (x) {
+              return "<tr><td>" + esc(x.k) + '</td><td class="n"><b>' + esc(x.v) + "</b></td><td class=\"an-note\">" + esc(x.note || "")
+                + (x.anchor ? ' <button class="btn tiny" data-anchor="' + esc(x.anchor) + '">看原文</button>' : "") + "</td></tr>";
+            }).join("") + "</tbody></table>"
+          + '<div class="rp-note">看到数字先别下结论：注意哪些是同期同向、哪些只是相关。下一步去原文核对。</div>';
+      } else if (step === 3) {
+        h += '<div class="rp-k">第 3 步 · 点原文</div><p class="rp-q">打开年报对应页，核对字段与金额是否一致。</p>'
+          + '<div class="rp-srcs">' + (task.sources.length ? task.sources.map(function (s) {
+              return '<div class="rp-src"><span>' + esc(s.label) + " · 第 " + esc(s.page || "") + " 页</span>"
+                + '<button class="btn tiny" data-anchor="' + esc(s.anchor) + '">点开原文</button></div>';
+            }).join("") : '<div class="dt-miss">这一任务涉及的行未解析到锚点，无法打开原文；请人工核对。</div>') + "</div>"
+          + '<div class="rp-note">右侧会打开原文页并高亮到具体行；PDF 页序与印刷页码都会标出。</div>';
+      } else if (step === 4) {
+        h += '<div class="rp-k">第 4 步 · 查公式</div><p class="rp-q">公式与取数字段如下，点指标可看「怎么算」和「取了哪一行」。</p>'
+          + '<div class="rp-formula">' + esc(task.formula) + "</div>"
+          + '<div class="fin-cal">' + (task.metrics || []).map(function (id) { return metricChip(pack, id); }).join("") + "</div>"
+          + '<div class="rp-note">同一指标在所有页面绑定同一个字段：营业收入取「营业收入」行，营业总收入取「营业总收入」行；归母净利润取「归属于母公司股东的净利润」行，缺字段不静默替代。</div>';
+      } else if (step === 5) {
+        h += '<div class="rp-k">第 5 步 · 修正判断</div><p class="rp-q">看完数据、原文与公式后，再选一次。</p>'
+          + '<div class="rp-opts">' + task.options.map(function (o) {
+            return '<button class="rp-opt' + (S.read.finalChoice === o.id ? " on" : "") + '" data-read-opt="final" data-opt="' + esc(o.id) + '">' + esc(o.label) + "</button>";
+          }).join("") + "</div>";
+        if (S.read.finalChoice) {
+          h += '<div class="rp-compare"><div><span>初始判断</span><b>' + esc(readChoiceLabel(task, S.read.initChoice)) + "</b></div>"
+            + '<div><span>修正后判断</span><b>' + esc(readChoiceLabel(task, S.read.finalChoice)) + "</b></div></div>"
+            + '<div class="rp-model"><div class="rp-k">参考结论（有证据与边界）</div><p>' + esc(task.model) + "</p>"
+            + '<div class="rp-bound"><b>信息缺口 / 判断边界</b><ul>' + task.boundary.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div></div>";
+        } else {
+          h += '<div class="rp-note">选完后会显示参考结论与信息缺口，你可以对照自己的判断。</div>';
+        }
+      } else {
+        const card = readCardPreview(pack, task);
+        const saved = (S.cards || []).some(function (c) {
+          return c.kind === "task" && c.packId === card.packId && c.taskId === card.taskId && c.initialChoice === card.initialChoice && c.finalChoice === card.finalChoice;
+        });
+        h += '<div class="rp-k">第 6 步 · 保存证据卡</div><p class="rp-q">这张卡会保存：问题 → 判断 → 数据 → 公式 → 原文页码 → 信息缺口。</p>'
+          + '<div class="ecard ecard-preview"><div class="ecard-h"><span class="ecard-kind">阅读任务</span><b>' + esc(card.question) + "</b></div>"
+          + '<div class="ecard-sec"><span>判断</span><p>' + esc(card.judgment) + "</p></div>"
+          + '<div class="ecard-sec"><span>数据</span><ul>' + card.data.slice(0, 8).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>"
+          + '<div class="ecard-sec"><span>公式</span><p>' + esc(card.formula) + "</p></div>"
+          + '<div class="ecard-sec"><span>原文页码</span><div class="ecard-src">' + card.sources.map(function (s) {
+              return '<button class="btn tiny" data-anchor="' + esc(s.anchor) + '">' + esc(s.label) + " · 第 " + esc(s.page || "") + " 页</button>";
+            }).join("") + "</div></div>"
+          + '<div class="ecard-sec"><span>信息缺口 / 边界</span><ul>' + card.boundary.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div></div>"
+          + '<div class="rp-actions"><button class="btn solid" data-save-taskcard="1">' + (saved ? "已保存 · 再存一张" : "保存证据卡") + "</button>"
+          + (saved ? '<span class="rp-saved">已保存到下方「已保存的证据卡」。</span>' : "") + "</div>";
+      }
+      h += "</div>";
+      h += '<div class="read-nav">'
+        + '<button class="btn ghost" data-read-step="-1"' + (step <= 1 ? " disabled" : "") + ">上一步</button>"
+        + (step < 6
+          ? '<button class="btn solid" data-read-step="1"' + ((step === 1 && !S.read.initChoice) || (step === 5 && !S.read.finalChoice) ? " disabled" : "") + ">下一步</button>"
+          : '<button class="btn ghost" data-read-back="1">完成，返回任务列表</button>')
+        + "</div></div>";
+    }
+    h += cardsHTML();
+    $("#center").innerHTML = h;
+  }
+
+  /* ============================================================ 导出 */
+  function exportEvidenceCards() {
+    const cards = S.cards || [];
+    if (!cards.length) {
+      window.alert("还没有保存证据卡。请先在「跟着证据读」完成任务第 6 步，或在观点核验里点「保存为证据卡」。");
+      return;
+    }
+    const ts = new Date().toLocaleString("zh-CN");
+    let h = '<div class="p-cover"><div class="p-eyebrow">财报证据阅读器 · 证据卡</div>'
+      + '<div class="p-title">证据链：问题 → 判断 → 数据 → 公式 → 原文页码 → 信息缺口</div>'
+      + '<div class="p-meta"><div>证据卡数量：<b>' + cards.length + "</b></div>"
+      + '<div>导出时间：<b>' + ts + "</b></div>"
+      + '<div>说明：<b>只引用年报三表、附注原文与可复算公式；不构成投资建议</b></div></div></div>';
+    cards.forEach(function (c, i) {
+      h += '<div class="p-section"><div class="p-section-title">证据卡 ' + (i + 1) + " · " + esc(c.kind === "claim" ? "观点核验" : "阅读任务") + "</div>"
+        + '<div class="p-card">'
+        + '<div class="p-row"><span>公司 / 报告</span><span class="p-v">' + esc(c.company || "") + (c.report ? " · " + esc(c.report) : "") + "</span></div>"
+        + '<div class="p-row"><span>问题</span><span class="p-v">' + esc(c.question || "") + "</span></div>"
+        + '<div class="p-row"><span>判断</span><span class="p-v">' + esc(c.judgment || "") + "</span></div>"
+        + (c.modelAnswer ? '<div class="p-row"><span>参考结论</span><span class="p-v">' + esc(c.modelAnswer) + "</span></div>" : "")
+        + '<div class="p-row"><span>数据</span><span class="p-v">' + (c.data || []).map(esc).join("<br>") + "</span></div>"
+        + '<div class="p-row"><span>公式</span><span class="p-v">' + esc(c.formula || "") + "</span></div>"
+        + '<div class="p-row"><span>原文页码</span><span class="p-v">' + ((c.sources || []).length
+          ? c.sources.map(function (s) { return esc(s.label || "") + " · 第 " + esc(s.page || "") + " 页"; }).join("<br>") : "—") + "</span></div>"
+        + '<div class="p-row"><span>信息缺口 / 边界</span><span class="p-v">' + (c.boundary || []).map(esc).join("<br>") + "</span></div>"
+        + '<div class="p-row"><span>保存时间</span><span class="p-v">' + esc(c.createdAt || "") + "</span></div>"
+        + "</div></div>";
+    });
+    h += '<div class="p-foot"><b>说明</b><br>1. 证据卡由用户在本机保存，导出内容与保存内容一致。<br>'
+      + "2. 金额单位为人民币千元；公式与字段绑定关系以卡内记录为准。<br>"
+      + "3. 解析与 OCR 结果均需人工复核；勾稽通过不等于全部字段识别正确。<br>"
+      + "4. 本工具仅用于公开信息核验与学习，不构成投资建议。生成时间 " + esc(ts) + "。</div>";
+    $("#printSheet").innerHTML = h;
+    setTimeout(function () { window.print(); }, 60);
+  }
+
   /* ============================================================ 渲染入口 */
   function renderAll() {
     renderShell();
     renderLeft();
     renderTabs();
     if (S.view === "finance") renderFinance();
+    else if (S.view === "read") renderRead();
     else if (S.cmp.ids.length >= 2) renderCompare();
     else renderParse();
     if (typeof setRTab === "function") setRTab(S.rtab);
@@ -5736,6 +6817,7 @@
   }
   function switchPack(pid) {
     return loadPack(pid).then(function () {
+      S.read = { taskId: null, step: 1, initChoice: null, finalChoice: null };
       renderAll();
       $("#center").scrollTop = 0;
     });
@@ -5839,6 +6921,38 @@
         openCausePage(cq.getAttribute("data-causepack"), +cq.getAttribute("data-causepage"));
         return;
       }
+      const rtask = t.closest("[data-read-task]");
+      if (rtask) { S.read = { taskId: rtask.getAttribute("data-read-task"), step: 1, initChoice: null, finalChoice: null }; renderRead(); $("#center").scrollTop = 0; return; }
+      const rback = t.closest("[data-read-back]");
+      if (rback) { S.read = { taskId: null, step: 1, initChoice: null, finalChoice: null }; renderRead(); $("#center").scrollTop = 0; return; }
+      const rstep = t.closest("[data-read-step]");
+      if (rstep) {
+        if (rstep.disabled) return;
+        S.read.step = Math.min(6, Math.max(1, (S.read.step || 1) + (+rstep.getAttribute("data-read-step"))));
+        renderRead(); $("#center").scrollTop = 0; return;
+      }
+      const ropt = t.closest("[data-read-opt]");
+      if (ropt) {
+        const kind = ropt.getAttribute("data-read-opt");
+        S.read[kind === "init" ? "initChoice" : "finalChoice"] = ropt.getAttribute("data-opt");
+        renderRead(); return;
+      }
+      if (t.closest("[data-save-taskcard]")) { saveTaskCard(); return; }
+      const dcd = t.closest("[data-delcard]");
+      if (dcd) { deleteCard(dcd.getAttribute("data-delcard")); renderRead(); return; }
+      if (t.closest("[data-export-cards]")) { exportEvidenceCards(); return; }
+      const apx = t.closest("[data-approx]");
+      if (apx) { S.approx = !S.approx; renderAll(); return; }
+      const expS = t.closest("[data-export]");
+      if (expS) { exportPrint(); return; }
+      const mtr = t.closest("[data-metric]");
+      if (mtr) { openMetric(mtr.getAttribute("data-metric"), mtr.getAttribute("data-formula"), mtr.getAttribute("data-metric2")); return; }
+      const chip = t.closest("[data-claim-chip]");
+      if (chip) { const q = chip.getAttribute("data-claim-chip"); $("#claimInput").value = q; openClaim(q); return; }
+      const sc = t.closest("[data-save-claim]");
+      if (sc) { saveClaimCard(); return; }
+      const btr = t.closest("[data-bt-run]");
+      if (btr) { runBoundaryAction(btr.getAttribute("data-bt-run")); return; }
       const cl = t.closest("[data-close]");
       if (cl) { closeModal(cl.getAttribute("data-close")); return; }
     });
@@ -5852,7 +6966,7 @@
       openClaim(q);
     });
     $("#btnBoundary").addEventListener("click", openBoundary);
-    $("#btnExport").addEventListener("click", function () { exportPrint(); });
+    $("#btnExport").addEventListener("click", function () { exportEvidenceCards(); });
 
     $("#vZoomIn").addEventListener("click", function () { setZoom(1.28); });
     $("#vZoomOut").addEventListener("click", function () { setZoom(1 / 1.28); });
@@ -5936,10 +7050,16 @@
           }).join("") + "</div></div>";
     });
 
+    const rcStrict = p.parse.recon.filter(function (r) { return r.status === "严格一致"; }).length;
+    const rcTol = p.parse.recon.filter(function (r) { return r.status === "容差内通过"; }).length;
     h += '<div class="p-foot"><b>说明</b><br>1. 本报告由自动解析生成，科目映射带置信度；低置信度科目需人工复核。<br>'
       + "2. 金额已统一换算为人民币千元，原始单位见各页表头。<br>"
-      + "3. 扫描件（图片型 PDF）不支持自动解析。<br>"
-      + "4. 本工具仅用于公开信息核验与学习，不构成投资建议。<br>5. 生成时间 " + esc(ts) + "。</div>";
+      + "3. 勾稽结果：严格一致 " + rcStrict + " 条、容差内通过 " + rcTol + " 条、不一致 "
+      + p.parse.recon.filter(function (r) { return r.status === "不一致"; }).length + " 条、缺数据未校验 "
+      + p.parse.recon.filter(function (r) { return r.status === "缺数据未校验"; }).length
+      + " 条；这些勾稽关系未发现异常，但不能保证全部字段识别正确。<br>"
+      + "4. 三表为图片页时由 OCR 识别，结果需人工复核；本报告不含观点核验与证据卡（请用「导出证据卡」）。<br>"
+      + "5. 本工具仅用于公开信息核验与学习，不构成投资建议。生成时间 " + esc(ts) + "。</div>";
     $("#printSheet").innerHTML = h;
     setTimeout(function () { window.print(); }, 60);
   }
@@ -5947,6 +7067,7 @@
   /* ============================================================ 启动 */
   (async function init() {
     try {
+      S.cards = loadCards();
       await loadSamples();
       const first = S.samples.find(function (s) { return s.ready; });
       if (first) { S.cmp.ids = [first.id]; await loadPack(first.id); }

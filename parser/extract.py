@@ -102,10 +102,27 @@ def _has_text(g):
 
 
 def split_columns(nums, k):
-    """按数值 token 的中心 x 切成 k 簇：取 k-1 个最大间隙。"""
+    """按数值 token 的中心 x 聚成 k 列。
+
+    先做小半径聚类，避免脚注里的单个金额（离群点）把列中心拉偏；
+    簇数多于 k 时保留成员最多的 k 个簇，少于 k 时退回最大间隙切分。
+    """
     xs = sorted(n["xc"] for n in nums)
+    if not xs:
+        return []
     if k <= 1 or len(xs) <= k:
-        return [sum(xs) / len(xs)] if xs else []
+        return [sum(xs) / len(xs)]
+    clusters = [[xs[0]]]
+    for x in xs[1:]:
+        if x - clusters[-1][-1] <= 16:
+            clusters[-1].append(x)
+        else:
+            clusters.append([x])
+    if len(clusters) > k:
+        clusters = sorted(clusters, key=lambda c: (-len(c), -sum(c) / len(c)))[:k]
+        clusters.sort(key=lambda c: sum(c) / len(c))
+    if len(clusters) == k:
+        return [sum(c) / len(c) for c in clusters]
     gaps = sorted(((xs[i + 1] - xs[i], i) for i in range(len(xs) - 1)), reverse=True)[: k - 1]
     cuts = sorted(i for _, i in gaps)
     cols, start = [], 0
@@ -117,8 +134,73 @@ def split_columns(nums, k):
     return cols
 
 
+_DASH = ("-", "—", "–", "－", "--", "——", "/", "不适用")
+SECTION_RE = re.compile(r"^[（(]?[一二三四五六七八九十]+[)）、.．]|按[^，。]{0,10}分类")
+
+
+def _is_dash(t):
+    return (t or "").strip() in _DASH
+
+
+def _is_weak_num(t):
+    """1~3 位的小额数字（如 616、721）：只有落在数字列附近且成组出现时才当作金额。"""
+    s = (t or "").strip()
+    if not is_numeric(s) or _is_dash(s) or NOTE_REF.match(s):
+        return False
+    core = s.strip("()（）-")
+    digits = re.sub(r"[^\d]", "", core)
+    if not digits or YEAR.match(digits):
+        return False
+    if "," in core or "." in core:
+        return False
+    return len(digits) <= 3
+
+
+def _join_label(groups, idx, cols, own):
+    """把折行的科目名拼回去：如「归属于母公司股东的 / 净利润」「（净亏损 / 以“-”号填列）」。"""
+    def txt(g):
+        return "".join(w["t"] for w in g["items"] if w["x1"] < cols[0] - 6).strip()
+
+    label = own
+    cur_y = groups[idx]["yc"]
+    # 向上最多补两行：上一行是同一科目的前半段
+    j = idx - 1
+    steps = 0
+    while j >= 0 and steps < 2:
+        pg = groups[j]
+        if pg.get("_is_num"):
+            break
+        pt = txt(pg)
+        if not pt or cur_y - pg["yc"] > 18:
+            break
+        if SECTION_RE.search(pt) or re.search(r"单位|项目|附注|年度$", pt):
+            break
+        if len(pt) > 30:
+            break
+        # 只有上一行明显是半句（以「的 / 和 / 及 / 与 / 、 / （」结尾）才拼，
+        # 避免把上一个空科目行（如「手续费及佣金收入」）粘到下一个科目上
+        if not re.search(r"(?:[的和及与、]|[（(])$", pt):
+            break
+        label = pt + label
+        cur_y = pg["yc"]
+        j -= 1
+        steps += 1
+    # 向下补一行：续行（以「以…填列）」开头，或当前行以「的 / （」结尾）
+    if idx + 1 < len(groups):
+        ng = groups[idx + 1]
+        nt = txt(ng) if not ng.get("_is_num") else ""
+        if nt and ng["yc"] - cur_y <= 18:
+            tail = re.match(r"^(以|号填列|填列|的|合计$|总计$|小计$)", nt)
+            if re.search(r"(?:[的和及与、]|[（(])$", label) or tail:
+                if tail and re.search(r"合计|总计|小计", label):
+                    pass
+                else:
+                    label = label + nt
+    return label.strip()
+
+
 def extract_page(page, y_from=0.0, ocr=None):
-    """返回 {rows:[{label, vals:[str], y, bbox}], cols:n, unit:str}
+    """返回 {rows:[{label, label_full, vals:[str], y, bbox}], cols:n, unit:str}
     y_from：只抽这一行以下的区域（一页里有多张表时用来切段）。
     ocr：图片页的 OCR 结果 {words, lines, text}；不传则读 PDF 文本层。"""
     if ocr is not None:
@@ -130,28 +212,46 @@ def extract_page(page, y_from=0.0, ocr=None):
     if not words:
         return {"rows": [], "cols": 0, "unit": "元"}
     groups = group_rows(words)
-    top_band = page.rect.height * 0.30
+    for g in groups:
+        g["_nums"] = [w for w in g["items"] if is_value(w["t"])]
 
-    # 数值 token（排除表头年份、附注编号）
+    strong = [(g, g["_nums"]) for g in groups if g["_nums"]]
+    if not strong:
+        # 整页只有小额数字：用非空数字 token 推列
+        weak_all = [w for g in groups for w in g["items"]
+                    if is_numeric(w["t"]) and not _is_dash(w["t"]) and not NOTE_REF.match(w["t"])]
+        cols = split_columns(weak_all, 2) if weak_all else []
+    else:
+        max_n = max(len(n) for _, n in strong)
+        k = 4 if max_n >= 4 else (3 if max_n == 3 else 2)
+        all_nums = [w for _, n in strong for w in n]
+        cols = split_columns(all_nums, k)
+    if not cols:
+        return {"rows": [], "cols": 0, "unit": detect_unit(text if text is not None else page.get_text())}
+
+    def near_col(w):
+        return min(abs(w["xc"] - c) for c in cols) <= 28
+
     num_rows = []
     for g in groups:
-        nums = [w for w in g["items"] if is_value(w["t"])]
+        nums = list(g["_nums"])
+        if not nums:
+            cand = [w for w in g["items"]
+                    if (_is_dash(w["t"]) or _is_weak_num(w["t"])) and near_col(w)]
+            non_dash = [w for w in cand if not _is_dash(w["t"])]
+            if len(cand) >= 2 and non_dash:
+                nums = cand
         if nums:
             num_rows.append((g, nums))
     if not num_rows:
         return {"rows": [], "cols": 0, "unit": detect_unit(text if text is not None else page.get_text())}
 
-    max_n = max(len(n) for _, n in num_rows)
-    k = 4 if max_n >= 4 else (3 if max_n == 3 else 2)
-    all_nums = [w for _, n in num_rows for w in n]
-    cols = split_columns(all_nums, k)
-    if not cols:
-        return {"rows": [], "cols": 0, "unit": detect_unit(text if text is not None else page.get_text())}
-
-    # 表头 y：最后一个数值行的上边界之上，页脚编号之外
     rows = []
     txt_only = [g for g in groups if _has_text(g) and not any(is_value(w["t"]) for w in g["items"])]
     used = set()
+    gidx = {id(g): i for i, g in enumerate(groups)}
+    for g, _n in num_rows:
+        g["_is_num"] = True
     for g, nums in num_rows:
         label_parts = [w["t"] for w in g["items"]
                        if not any(w is n for n in nums) and w["x1"] < cols[0] - 6]
@@ -165,6 +265,10 @@ def extract_page(page, y_from=0.0, ocr=None):
                 label = "".join(w["t"] for w in near["items"] if w["x1"] < cols[0] - 6).strip()
         label = NOTE_PAT.sub("", label).strip()
         label = NOTE_PAT2.sub("", label).strip()
+        idx = gidx[id(g)]
+        label_full = _join_label(groups, idx, cols, label)
+        label_full = NOTE_PAT.sub("", label_full).strip()
+        label_full = NOTE_PAT2.sub("", label_full).strip()
         vals = {}
         for n in nums:
             ci = min(range(len(cols)), key=lambda i: abs(cols[i] - n["xc"]))
@@ -175,6 +279,7 @@ def extract_page(page, y_from=0.0, ocr=None):
             continue
         rows.append({
             "label": label,
+            "label_full": label_full or label,
             "vals": arr,
             "y": g["yc"],
             "bbox": [g["x0"], g["y0"], g["x1"], g["y1"]],
