@@ -142,6 +142,13 @@ def _is_dash(t):
     return (t or "").strip() in _DASH
 
 
+def _strip_note_num(s):
+    s = NOTE_PAT.sub("", s or "").strip()
+    s = NOTE_PAT2.sub("", s).strip()
+    # OCR 会把附注编号和科目名连在一起（如「货币资金1」「营业收入54」）
+    return re.sub(r"(?<=[\u4e00-\u9fa5）)])\d{1,3}$", "", s).strip()
+
+
 def _is_weak_num(t):
     """1~3 位的小额数字（如 616、721）：只有落在数字列附近且成组出现时才当作金额。"""
     s = (t or "").strip()
@@ -263,12 +270,9 @@ def extract_page(page, y_from=0.0, ocr=None):
                 near = min(cands, key=lambda t: abs(t["yc"] - g["yc"]))
                 used.add(id(near))
                 label = "".join(w["t"] for w in near["items"] if w["x1"] < cols[0] - 6).strip()
-        label = NOTE_PAT.sub("", label).strip()
-        label = NOTE_PAT2.sub("", label).strip()
+        label = _strip_note_num(label)
         idx = gidx[id(g)]
-        label_full = _join_label(groups, idx, cols, label)
-        label_full = NOTE_PAT.sub("", label_full).strip()
-        label_full = NOTE_PAT2.sub("", label_full).strip()
+        label_full = _strip_note_num(_join_label(groups, idx, cols, label))
         vals = {}
         for n in nums:
             ci = min(range(len(cols)), key=lambda i: abs(cols[i] - n["xc"]))
@@ -314,6 +318,18 @@ def statement_title(page, kind, ocr=None):
         if len(s) > 32 or kw not in s or "合并" not in s:
             continue
         if any(x in s for x in ("变动", "分析", "主要", "项目", "情况", "附注", "注释")):
+            continue
+        # 标题行只允许「（年份）合并 / 合并及公司 / 合并及母公司 + 表名」，
+        # 表名后只能接「（续）」或日期；排除附注里「合并资产负债表中归属于…」这类正文。
+        m = re.match(r"^(?:\d{4}年(?:度)?)?(?:合并及公司|合并及母公司|合并)(.*)$", s)
+        if not m:
+            continue
+        rest = m.group(1)
+        if not rest.startswith(kw):
+            continue
+        tail = rest[len(kw):]
+        if tail and not re.match(r"^[（(]?续[)）]?$", tail) and not re.match(
+                r"^(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:止年度|度)?$", tail):
             continue
         return True
     return False

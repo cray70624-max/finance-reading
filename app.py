@@ -28,11 +28,11 @@ DATA_DIR = os.environ.get("DATA_DIR") or BUNDLED_DATA
 
 SAMPLES = [
     {"id": "midea-2023", "file": "midea-2023-annual.pdf", "short": "美的集团", "code": "000333.SZ",
-     "note": "2023 年报 · 千元口径 · 4 列（合并+母公司）", "golden": True},
+     "note": "2023 年报 · 千元口径", "golden": True},
     {"id": "gree-2023", "file": "gree-2023-annual.pdf", "short": "格力电器", "code": "000651.SZ",
-     "note": "2023 年报 · 元口径 · 2 列", "golden": False},
+     "note": "2023 年报 · 元口径", "golden": False},
     {"id": "haier-2023", "file": "haier-2023-annual.pdf", "short": "海尔智家", "code": "600690.SH",
-     "note": "2023 年报 · 元口径 · 报表跨 3 页", "golden": False},
+     "note": "2023 年报 · 元口径", "golden": False},
 ]
 _SAMPLE_BY_FILE = {s["file"]: s["id"] for s in SAMPLES}
 
@@ -114,7 +114,7 @@ def load_pack(pid):
 
 
 def uploaded_ids():
-    """磁盘上已解析完成的上传包（内置样例不计入名额）。按上传时间倒序。"""
+    """磁盘上已解析完成的上传包。按上传时间倒序。"""
     ids = []
     for fn in os.listdir(PACKS):
         if fn.startswith(UPLOAD_PREFIX) and fn.endswith(".json"):
@@ -124,10 +124,15 @@ def uploaded_ids():
     return sorted(ids, key=lambda x: os.path.getmtime(pack_path(x)), reverse=True)
 
 
+def sample_slots_used():
+    """当前仍在列表中的内置样例数（内置样例同样占用名额）。"""
+    return sum(1 for s in SAMPLES if os.path.exists(pack_path(s["id"])))
+
+
 def upload_slots_used():
-    """已占用的上传名额：磁盘上的上传包 + 正在解析、尚未落盘的作业。"""
+    """已占用的名额：内置样例 + 磁盘上的上传包 + 正在解析、尚未落盘的作业。"""
     running = sum(1 for j in JOBS.values() if j.get("slot") and not j.get("done"))
-    return len(uploaded_ids()) + running
+    return sample_slots_used() + len(uploaded_ids()) + running
 
 
 def pack_summary(pid):
@@ -363,7 +368,7 @@ def samples():
         item = pack_summary(pid)
         if item:
             out.append(item)
-    return {"packs": out, "uploaded": len(uploaded_ids()), "limit": UPLOAD_LIMIT}
+    return {"packs": out, "uploaded": upload_slots_used(), "limit": UPLOAD_LIMIT}
 
 
 @app.get("/api/pack/{pid}")
@@ -380,8 +385,8 @@ def _check_slots():
         if used >= UPLOAD_LIMIT:
             raise HTTPException(
                 400,
-                f"最多上传 {UPLOAD_LIMIT} 份年报，当前已上传 {used} 份。"
-                f"请先删除一份已上传的年报，再上传新的。内置样例不占名额。",
+                f"最多保留 {UPLOAD_LIMIT} 份年报（含内置样例），当前已占用 {used} 个名额。"
+                f"请先删除一份公司包，再上传新的。",
             )
 
 
@@ -805,7 +810,7 @@ def drop_pack(pid: str):
     cache_dir = os.path.join(CACHE, pid)
     if os.path.isdir(cache_dir):
         shutil.rmtree(cache_dir)
-    return {"ok": True, "uploaded": len(uploaded_ids()), "limit": UPLOAD_LIMIT}
+    return {"ok": True, "uploaded": upload_slots_used(), "limit": UPLOAD_LIMIT}
 
 
 # 只托管页面与前端静态资源，避免暴露后端源码、运行时与数据目录

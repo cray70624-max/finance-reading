@@ -20,23 +20,11 @@
 
   <button class="rail-toggle" id="railToggle" aria-label="公司列表">☰</button>
   <div class="viewswitch" id="viewSwitch">
-    <button class="vs active" data-view="read">跟着证据读</button>
-    <button class="vs" data-view="parse">解析台</button>
+    <button class="vs active" data-view="parse">解析台</button>
     <button class="vs" data-view="finance">财务数据分析</button>
   </div>
 
-  <form class="claim-form" id="claimForm" autocomplete="off">
-    <input id="claimInput" type="search" placeholder="输入一句话，先拆命题再核验（如：营业收入没有增长）" aria-label="观点核验">
-    <button class="claim-go" type="submit">核验</button>
-  </form>
-
   <div class="report-pill" id="reportPill"></div>
-
-  <div class="topbar-actions">
-    <button class="btn ghost" id="btnBoundary">边界测试</button>
-    <button class="btn ghost" id="btnReconcile">勾稽校验<span class="badge-ok" id="reconBadge">—</span></button>
-    <button class="btn solid" id="btnExport">导出证据卡</button>
-  </div>
 </header>
 
 <section class="taskbar" id="taskbar">
@@ -98,9 +86,6 @@
     <span class="lg"><i class="sw undisclosed"></i>已确认未披露</span>
     <span class="lg"><i class="sw parsegap"></i>原文可能有 · 系统未识别</span>
   </span>
-  <span class="footnote-sep"></span>
-  <span class="footnote-dot"></span>
-  <span id="footnoteText"></span>
 </footer>
 
 <!-- 上传与解析进度 -->
@@ -130,45 +115,6 @@
         <div class="up-msg" id="upMsg"></div>
       </div>
     </div>
-  </div>
-</div>
-
-<!-- 边界测试 -->
-<div class="modal" id="boundaryModal" aria-hidden="true">
-  <div class="modal-scrim" data-close="boundaryModal"></div>
-  <div class="modal-frame centered wide-frame">
-    <div class="critique-head">
-      <div><div class="source-kicker">辅助模式 · 自检</div><h2 id="btTitle"></h2></div>
-      <button class="icon-btn" data-close="boundaryModal" aria-label="关闭">✕</button>
-    </div>
-    <div class="critique-intro" id="btIntro"></div>
-    <div class="bt-list" id="btList"></div>
-  </div>
-</div>
-
-<!-- 勾稽校验 -->
-<div class="modal" id="reconModal" aria-hidden="true">
-  <div class="modal-scrim" data-close="reconModal"></div>
-  <div class="modal-frame centered mid-frame">
-    <div class="critique-head">
-      <div><div class="source-kicker">计算与检查层</div><h2>这些数字能不能互相对上？</h2></div>
-      <button class="icon-btn" data-close="reconModal" aria-label="关闭">✕</button>
-    </div>
-    <div class="critique-intro" id="reconIntro"></div>
-    <div class="recon-list" id="reconList"></div>
-  </div>
-</div>
-
-<!-- 观点核验 -->
-<div class="modal" id="claimModal" aria-hidden="true">
-  <div class="modal-scrim" data-close="claimModal"></div>
-  <div class="modal-frame centered mid-frame claim-frame">
-    <div class="critique-head">
-      <div><div class="source-kicker">观点核验</div><h2 id="claimTitle">这个说法，年报支持吗？</h2></div>
-      <button class="icon-btn" data-close="claimModal" aria-label="关闭">✕</button>
-    </div>
-    <div class="critique-intro" id="claimIntro"></div>
-    <div id="claimBody"></div>
   </div>
 </div>
 

@@ -129,8 +129,11 @@ def parse_statement(doc, kind, bs_start=0, ocr_pages=None):
     units = {}
     for pi, y_from in pages:
         page = doc[pi]
+        ocr = (ocr_pages or {}).get(pi)
         pp, ok = printed_page(page)
-        ex = EX.extract_page(page, y_from, ocr=(ocr_pages or {}).get(pi))
+        if pp is None and ocr:
+            pp = ocr.get("printed")
+        ex = EX.extract_page(page, y_from, ocr=ocr)
         units[ex["unit"]] = units.get(ex["unit"], 0) + 1
         page_rows = []
         for r in ex["rows"]:
@@ -348,6 +351,28 @@ def _image_only_pages(doc):
     return out
 
 
+CORE_KEYS = {
+    "bs": ("assets_total", "liab_total", "equity_total"),
+    "is": ("rev", "net_profit"),
+    "cf": ("ocf", "cash_end"),
+}
+MIN_ROWS = {"bs": 15, "is": 10, "cf": 10}
+
+
+def _statements_complete(parsed):
+    """三表是否已从文本层完整抽到：行数够、且核心科目都在。
+
+    避免附注里零星几行误匹配（如「合并资产负债表中…」）被当成已解析，从而跳过 OCR。"""
+    for kind, keys in CORE_KEYS.items():
+        rows = (parsed.get(kind) or {}).get("rows") or []
+        if len(rows) < MIN_ROWS[kind]:
+            return False
+        have = {r["key"] for r in rows}
+        if not all(k in have for k in keys):
+            return False
+    return True
+
+
 def build_pack(pdf_path, pack_id, display_name=None, progress=None):
     t0 = time.time()
     if not os.path.exists(pdf_path):
@@ -407,7 +432,7 @@ def build_pack(pdf_path, pack_id, display_name=None, progress=None):
     parse_kinds(["bs", "is", "cf", "cfs", "kpi"])
 
     ocr_info = None
-    if not any(parsed.get(k, {}).get("rows") for k in ("bs", "is", "cf")):
+    if not _statements_complete(parsed):
         img_pages = _image_only_pages(doc)
         if len(img_pages) >= 2:
             # 三表在整页图片里：对图片页做 OCR 后再走同一套定位/抽取逻辑
@@ -423,6 +448,14 @@ def build_pack(pdf_path, pack_id, display_name=None, progress=None):
                 raise ParseError(
                     "这份年报的合并三表是图片页（没有文本层），OCR 识别不可用或失败；需要人工复核",
                     "ocr", {"imagePages": img_pages[:30], "detail": str(e)})
+            # 清掉文本层里误匹配的残缺结果，改用 OCR 结果重抽
+            for k in ("bs", "is", "cf", "cfs"):
+                parsed.pop(k, None)
+                rows_by_key.pop(k, None)
+            for a in list(anchors):
+                if a.split(":", 1)[0] in ("bs", "is", "cf", "cfs"):
+                    anchors.pop(a, None)
+            unsupported[:] = [u for u in unsupported if u["kind"] not in ("bs", "is", "cf", "cfs")]
             bs_start = 0
             parse_kinds(["bs", "is", "cf", "cfs"], ocr_pages=ocr_pages)
             ocr_info = {"engine": "rapidocr", "pages": [i + 1 for i in picked]}

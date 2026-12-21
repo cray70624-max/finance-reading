@@ -6,7 +6,7 @@
   "use strict";
 
   const S = {
-    view: "read",
+    view: "parse",
     mode: "",
     approx: false,
     boundaryApprox: false,
@@ -184,18 +184,6 @@
           + esc(p.report.title) + "</span><span class=\"pill-sep\">·</span><span class=\"pill-code\">"
           + esc(p.company.code || "—") + "</span>"
         : "<span style=\"color:var(--ink-4)\">尚未选择公司包</span>";
-    $("#footnoteText").textContent = "仅用于公开信息核验与学习，不构成投资建议。"
-      + "支持范围：A 股非金融年报的标准三表；文本层直接解析，三表为图片页时自动 OCR，识别结果均需人工复核。";
-    const rc = p && p.parse ? p.parse.recon : [];
-    const strict = rc.filter(function (r) { return r.status === "严格一致"; }).length;
-    const okAll = rc.filter(function (r) { return r.ok; }).length;
-    $("#reconBadge").textContent = rc.length
-      ? (strict === rc.length ? "严格一致 " + strict + "/" + rc.length : "通过 " + okAll + "/" + rc.length) : "—";
-    $("#reconBadge").title = rc.length
-      ? "严格一致 " + strict + " 条 · 容差内通过 " + rc.filter(function (r) { return r.status === "容差内通过"; }).length
-        + " 条 · 不一致 " + rc.filter(function (r) { return r.status === "不一致"; }).length
-        + " 条 · 缺数据未校验 " + rc.filter(function (r) { return r.status === "缺数据未校验"; }).length + " 条"
-      : "";
     $("#taskbar").style.display = S.view === "parse" ? "" : "none";
   }
 
@@ -206,38 +194,30 @@
 
   function renderLeftParse() {
     const n = S.cmp.ids.length;
-    const fin = S.view === "finance";
     let h = '<div class="rail-head"><span class="rail-kicker">公司包 · 可多选</span>'
       + '<span class="rail-count">已选 ' + n + " / 5</span></div>"
-      + '<div class="cmp-tip">' + (n >= 2
-        ? (fin ? "已选 " + n + " 家：财务分析按同一套公式并排对比。"
-          : "已选 " + n + " 家：中间是同一科目、每家一列的报表对比。")
-        : (fin ? "再选一家，财务数据分析就变成并排对比。"
-          : S.view === "read" ? "当前任务使用主公司包；点其他公司包可切换样例。"
-            : "再选一家，三表就变成并排对比形态。")) + "</div>"
       + '<div class="pack-list">';
     S.samples.forEach(function (s) {
       const on = S.cmp.ids.indexOf(s.id) >= 0;
       const primary = S.pack && S.pack.id === s.id;
       const up = s.source === "upload";
+      const note = String(s.note || "").replace(/\s*·\s*\d+\s*列.*$/, "").replace(/\s*·\s*报表跨.*$/, "");
       h += '<div class="pcard-wrap">'
         + '<button class="pcard cmp-pick' + (on ? " picked" : "") + (primary && on ? " primary" : "")
         + (up ? " uploaded" : "") + '" data-pack="' + esc(s.id) + '">'
         + '<div class="pcard-top"><span class="pcheck">' + (on ? "✓" : "") + "</span>"
-        + '<span class="pcard-name">' + esc(s.short) + '</span>'
-        + (s.golden ? '<span class="pcard-g">人工核验</span>' : up ? '<span class="pcard-u">已上传</span>' : '<span class="pcard-t">自动解析</span>')
-        + '</div>'
+        + '<span class="pcard-name">' + esc(s.short) + "</span></div>"
         + '<div class="pcard-code">' + esc(s.code) + '</div>'
-        + '<div class="pcard-note">' + esc(s.note) + '</div>'
+        + '<div class="pcard-note">' + esc(note) + '</div>'
         + '<div class="pcard-foot"><span>' + (s.ready ? s.rows + " 行" : "未解析") + "</span>"
-        + (s.ready ? '<span class="pc-ok">勾稽 ' + s.reconOk + "/" + s.reconAll + "</span>" : "")
         + "</div></button>"
         + '<button class="pdel" data-delpack="' + esc(s.id) + '" title="删除「' + esc(s.short) + '」公司包">✕</button>'
         + '</div>';
     });
     h += '</div>';
+    const loaded = Math.min(S.samples.length, S.uploadLimit);
     h += '<button class="up-cta" id="btnUpload"><span class="up-cta-t">＋ 上传一份年报</span>'
-      + '<span class="up-cta-s">现场解析 · 文本型 PDF · 已上传 ' + S.uploaded + "/" + S.uploadLimit + '</span></button>';
+      + '<span class="up-cta-s">现场解析 · 文本型 PDF · 已上传 ' + loaded + "/" + S.uploadLimit + '</span></button>';
 
     $("#leftRail").innerHTML = h;
   }
@@ -720,25 +700,32 @@
       const d = a - b;
       return (d >= 0 ? "+" : "(") + Math.abs(d).toFixed(1) + (d >= 0 ? " 天" : " 天)");
     };
-    const turnNote = approx
-      ? "近似模式：上期周转用 2022 年末单点余额替代平均余额，结果单独标注「近似」，不能与标准结果混用。"
-      : "标准模式：上期周转需要 2021 年末余额，本年报只列两期，因此上期周转率与周转天数不计算，也不展示「改善／恶化」。";
+    /* 标准模式下「缺上上年末余额」已在卡片顶部与脚注统一说明，单元格内不再重复长句 */
+    const cellTurnNote = function (reason) {
+      return (reason && reason.indexOf("本年报只列两期") < 0) ? reason : "";
+    };
+    const prevYr = (p.periods && p.periods.prev_year) ? String(p.periods.prev_year) : "上期";
+    const prevPrevYr = (p.periods && p.periods.prev_year) ? String(+p.periods.prev_year - 1) : "上上";
     const turnRows = [
-      rowHtml("应收账款周转率", c1.arTurn, c0.arTurn, times, dx, "营业收入（利润表「营业收入」行）/ 平均应收账款", "bs.ar", "is.rev", c0.arTurnReason, c0.arApprox),
-      rowHtml("应收账款周转天数", c1.arDays, c0.arDays, days, ddays, "365 / 应收账款周转率", "bs.ar", "is.rev", c0.arTurnReason, c0.arApprox),
-      rowHtml("存货周转率", c1.invTurn, c0.invTurn, times, dx, "营业成本 / 平均存货", "bs.inventory", "is.cost", c0.invTurnReason, c0.invApprox),
-      rowHtml("存货周转天数", c1.invDays, c0.invDays, days, ddays, "365 / 存货周转率", "bs.inventory", "is.cost", c0.invTurnReason, c0.invApprox),
-      rowHtml("应付账款周转率", c1.apTurn, c0.apTurn, times, dx, "营业成本 / 平均应付账款", "bs.ap", "is.cost", c0.apTurnReason, c0.apApprox),
-      rowHtml("应付账款周转天数", c1.apDays, c0.apDays, days, ddays, "365 / 应付账款周转率", "bs.ap", "is.cost", c0.apTurnReason, c0.apApprox)
+      rowHtml("应收账款周转率", c1.arTurn, c0.arTurn, times, dx, "营业收入（利润表「营业收入」行）/ 平均应收账款", "bs.ar", "is.rev", cellTurnNote(c0.arTurnReason), c0.arApprox),
+      rowHtml("应收账款周转天数", c1.arDays, c0.arDays, days, ddays, "365 / 应收账款周转率", "bs.ar", "is.rev", cellTurnNote(c0.arTurnReason), c0.arApprox),
+      rowHtml("存货周转率", c1.invTurn, c0.invTurn, times, dx, "营业成本 / 平均存货", "bs.inventory", "is.cost", cellTurnNote(c0.invTurnReason), c0.invApprox),
+      rowHtml("存货周转天数", c1.invDays, c0.invDays, days, ddays, "365 / 存货周转率", "bs.inventory", "is.cost", cellTurnNote(c0.invTurnReason), c0.invApprox),
+      rowHtml("应付账款周转率", c1.apTurn, c0.apTurn, times, dx, "营业成本 / 平均应付账款", "bs.ap", "is.cost", cellTurnNote(c0.apTurnReason), c0.apApprox),
+      rowHtml("应付账款周转天数", c1.apDays, c0.apDays, days, ddays, "365 / 应付账款周转率", "bs.ap", "is.cost", cellTurnNote(c0.apTurnReason), c0.apApprox)
     ];
     h += '<section class="fin-card"><div class="fin-h"><h2>营运能力分析</h2>'
       + '<span>' + (approx ? "近似模式 · 上期用期末单点替代" : "标准模式 · 缺上期数据不计算") + "</span></div>"
       + '<div class="approx-bar"><button class="btn tiny approx-toggle' + (approx ? " on" : "") + '" data-approx="1">'
       + (approx ? "切回标准模式" : "开启近似模式（上期用期末单点，单独标注）") + "</button>"
-      + '<span>平均余额 =（上期末 + 本期末）/ 2；本期可计算，上期缺 2021 年末余额。</span></div>'
+      + '<div class="approx-tx"><b>平均余额 =（上期末 + 本期末）÷ 2</b><span>'
+      + (approx
+        ? "上期周转用 " + esc(prevYr) + " 年末单点余额替代平均余额，结果单独标注「近似」，不与标准结果混用。"
+        : "本报告只列两期，上期缺 " + esc(prevPrevYr) + " 年末余额；标准模式下上期留空「—」，不判断「改善／恶化」。")
+      + "</span></div></div>"
       + '<table class="fin-tbl ratio-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th>'
       + '<th class="n">变动</th><th class="f">怎么算</th></tr></thead><tbody>' + turnRows.join("") + "</tbody></table>"
-      + '<div class="fin-note">' + turnNote
+      + '<div class="fin-note">'
       + " 应收/应付用净额口径，存货用账面价值口径。周转天数变化需要结合收入增速、收现比与账龄判断，单看天数不能确认信用政策变化。</div></section>";
 
     const growRow = function (label, a, b, formula, mid) {
@@ -1004,16 +991,25 @@
       ["应付账款周转率", "apTurn", "ap", "times", "营业成本 ÷ 平均应付账款", "bs.ap"],
       ["应付账款周转天数", "apDays", "ap", "days", "365 ÷ 应付账款周转率", "bs.ap"]
     ];
+    const pk0 = packs[0] || {};
+    const prevYr = (pk0.periods && pk0.periods.prev_year) ? String(pk0.periods.prev_year) : "上期";
+    const prevPrevYr = (pk0.periods && pk0.periods.prev_year) ? String(+pk0.periods.prev_year - 1) : "上上";
     const opSub = function (r, key, grp, fmt) {
       const pv = r.prev[key];
       if (pv != null) return "上期 " + fmt(pv) + (r.prev[grp + "Approx"] ? " · 近似" : "");
-      return "上期 —（" + esc(r.prev[grp + "TurnReason"] || "缺数据，未计算") + "）";
+      const rs = r.prev[grp + "TurnReason"] || "";
+      if (!rs || rs.indexOf("本年报只列两期") >= 0) return "上期 —";
+      return "上期 —（" + esc(rs) + "）";
     };
     h += '<section class="fin-card"><div class="fin-h"><h2>营运能力分析</h2>'
       + '<span>' + (approx ? "近似模式 · 上期用期末单点替代" : "标准模式 · 缺上期数据不计算") + "</span></div>"
       + '<div class="approx-bar"><button class="btn tiny approx-toggle' + (approx ? " on" : "") + '" data-approx="1">'
       + (approx ? "切回标准模式" : "开启近似模式（上期用期末单点，单独标注）") + "</button>"
-      + '<span>平均余额 =（上期末 + 本期末）÷ 2；本期可计算，上期缺 2021 年末余额，标准模式不计算、不判断「改善／恶化」。</span></div>'
+      + '<div class="approx-tx"><b>平均余额 =（上期末 + 本期末）÷ 2</b><span>'
+      + (approx
+        ? "上期周转用 " + esc(prevYr) + " 年末单点余额替代平均余额，结果单独标注「近似」，不与标准结果混用。"
+        : "本报告只列两期，上期缺 " + esc(prevPrevYr) + " 年末余额；标准模式下上期留空「—」，不判断「改善／恶化」。")
+      + "</span></div></div>"
       + '<div class="fin-scroll"><table class="fin-tbl fin-cmp-tbl ratio-tbl">' + head("指标", "怎么算") + "<tbody>"
       + OPER.map(function (x) {
           const isDay = x[3] === "days";
@@ -1023,10 +1019,7 @@
           return cmpRow(x[0], R.map(function (r) { return r.cur[x[1]]; }), subs, f, df, x[4], x[5]);
         }).join("")
       + "</tbody></table></div>"
-      + note((approx
-        ? "近似模式：上期周转用 2022 年末单点余额替代平均余额，结果单独标注「近似」，不能与标准结果混用。"
-        : "标准模式：上期周转需要 2021 年末余额，本年报只列两期，因此上期周转率与周转天数不计算，也不展示「改善／恶化」。")
-        + " 应收/应付用净额口径，存货用账面价值口径；天数越短周转越快，差值为 ①减②，天数差给「天」、倍数差给 ×。"
+      + note("应收/应付用净额口径，存货用账面价值口径；天数越短周转越快，差值为 ①减②，天数差给「天」、倍数差给 ×。"
         + "周转天数变化需要结合收入增速、收现比与账龄判断，单看天数不能确认信用政策变化。") + "</section>";
 
     /* 发展能力 */
@@ -1098,13 +1091,13 @@
       + '<div class="th-meta"><span class="th-no">解析台 · 标准三表</span>'
       + '<span class="th-sub">' + esc(p.company.short || p.company.name) + " · " + esc(p.report.title) + "</span></div>"
       + '<h1 class="th-q">' + esc(p.company.name) + "</h1>"
-      + '<div class="th-why">金额统一为人民币千元；橙色圆点是低置信度映射，需人工确认。'
+      + '<div class="th-why">金额统一为人民币千元；带橙色圆点的行表示该科目名称由系统按相似度自动匹配、把握度较低，建议点开原文核对。'
       + ' <button class="btn tiny" data-export="stmt">导出三表解析报告</button></div>'
       + '<div class="th-scope">◈ ' + (p.periods ? p.periods.cur + " / " + p.periods.prev : "本期 / 上期")
       + "　·　合并口径　·　人民币千元</div></div>";
 
     h += '<div class="step-nav stmt-nav">'
-      + [["bs", "资产负债表"], ["is", "利润表"], ["cf", "现金流量表"], ["cfs", "补充资料"]].map(function (x) {
+      + [["bs", "资产负债表"], ["is", "利润表"], ["cf", "现金流量表"]].map(function (x) {
           const n = st[x[0]] ? st[x[0]].rows.length : 0;
           return '<button class="snav' + (S.stmt === x[0] ? " active" : "") + '" data-stmt="' + x[0] + '">'
             + "<span>" + x[1] + "</span></button>";
@@ -1177,7 +1170,7 @@
         + '<div class="scard-name">' + esc(s.short) + "</div>"
         + '<div class="scard-note">' + esc(s.note) + "</div>"
         + '<div class="scard-foot">' + (s.ready
-          ? '<span class="pc-ok">已解析 · ' + s.rows + " 行 · 勾稽 " + s.reconOk + "/" + s.reconAll + "</span>"
+          ? '<span class="pc-ok">已解析 · ' + s.rows + " 行</span>"
           : "点击解析") + "</div></button>";
     });
     h += '</div><div class="hero-note">支持范围：A 股非金融年报的标准三表。'
@@ -2588,6 +2581,11 @@
   };
   function statusLabel(key) { return STATUS_LABEL[key] || "尚未搜索到"; }
 
+  /* 业务说明：没有专项附注指标时，只写该科目对公司业务的意义 */
+  const BIZ_MEANING = {
+    "bs.cash": "货币资金是公司用于日常经营周转、支付采购货款与薪酬税费、偿还到期债务的支付储备和流动性缓冲，也是应对突发支出与把握投资机会的资金保障；其中库存现金、银行存款可随时用于支付，其他货币资金（如保证金）通常受限。"
+  };
+
   function qualityNoteHTML(rowkey, d, row, P, gl) {
     const ac = agingCalc(d && d.aging);
     const tc = turnoverCalc(P, rowkey);
@@ -2694,6 +2692,13 @@
     const dChg = (row && row.cur != null && row.prev) ? row.cur / row.prev - 1 : null;
     const meanText = (gl && gl.meaning) ? fitMeaningBy(gl.meaning, dChg) : defaultMeaning(rowkey, gl, d, row, P);
 
+    /* 没有专项附注指标与原文披露时，业务说明只保留该科目对业务的意义 */
+    const bizOnly = BIZ_MEANING[rowkey] || ((!facts.length && !bizList.length) ? meanText : "");
+    if (bizOnly) {
+      return '<div class="dt-sec lay-sec biz-mean"><div class="dt-sec-h"><span class="dt-sec-t">业务说明</span></div>'
+        + '<div class="dt-def">' + esc(bizOnly) + "</div></div>";
+    }
+
     /* 信息缺口 */
     if (rowkey.split(".")[1] === "ar" || rowkey.split(".")[1] === "other_recv" || rowkey.split(".")[1] === "prepay") {
       if (!ac) gaps.push("账龄表未取得（" + statusLabel(d && d.aging && d.aging.statusKey) + "）：无法判断长账龄迁移。");
@@ -2767,41 +2772,32 @@
     return s + "。";
   }
 
-  /* 报表勾稽只在这些相关科目显示；每个科目只展示与其相关的勾稽主线与业务场景 */
+  /* 报表勾稽只在这些相关科目显示；每个科目只展示与其相关的勾稽主线 */
   const ART_REL = {
-    "bs.cash": { cases: ["cash"], scenarios: [1, 2, 3] },
-    "bs.retained": { cases: ["retained"], scenarios: [0, 2] },
-    "bs.surplus": { cases: ["retained"], scenarios: [0, 2] },
-    "bs.equity_parent": { cases: ["retained"], scenarios: [0, 2] },
-    "bs.equity_total": { cases: ["retained"], scenarios: [0, 2] },
-    "is.net_profit": { cases: ["retained", "netprofit"], scenarios: [0, 2] },
-    "is.np_parent": { cases: ["retained", "netprofit"], scenarios: [0, 2] },
-    "cf.ocf": { cases: ["netprofit"], scenarios: [0, 1] },
-    "cf.cash_begin": { cases: ["cash"], scenarios: [1, 2, 3] },
-    "cf.cash_end": { cases: ["cash"], scenarios: [1, 2, 3] },
-    "cf.cash_net_inc": { cases: ["cash"], scenarios: [1, 2, 3] },
-    "cf.fx_effect": { cases: ["cash"], scenarios: [1, 2, 3] }
+    "bs.cash": { cases: ["cash"] },
+    "bs.retained": { cases: ["retained"] },
+    "bs.surplus": { cases: ["retained"] },
+    "bs.equity_parent": { cases: ["retained"] },
+    "bs.equity_total": { cases: ["retained"] },
+    "is.net_profit": { cases: ["retained", "netprofit"] },
+    "is.np_parent": { cases: ["retained", "netprofit"] },
+    "cf.ocf": { cases: ["netprofit"] },
+    "cf.cash_begin": { cases: ["cash"] },
+    "cf.cash_end": { cases: ["cash"] },
+    "cf.cash_net_inc": { cases: ["cash"] },
+    "cf.fx_effect": { cases: ["cash"] }
   };
 
-  function bizScenarioHTML(rowkey, only) {
-    const all = [
-      { no: "赊销确认收入", is: "确认收入，并结转相应成本", bs: "应收账款增加，存货减少，权益受利润影响", cf: "当期未收款，不形成相应现金流入" },
-      { no: "收回前期应收账款", is: "通常不再确认收入", bs: "现金增加，应收账款减少", cf: "经营活动现金流入" },
-      { no: "现金购建设备", is: "通常不一次性计入费用；后续计提折旧", bs: "固定资产或在建工程增加，现金减少", cf: "投资活动现金流出" },
-      { no: "取得银行借款", is: "借款本金不计入收入", bs: "现金增加，借款负债增加", cf: "筹资活动现金流入" }
-    ];
-    const rows = all.filter(function (r, i) { return !only || only.indexOf(i) >= 0; });
-    if (!rows.length) return "";
-    return '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">相关业务场景：三表怎么联动</span>'
-      + '<span class="dt-sec-n">仅列与本科目相关的场景</span></div>'
-      + '<table class="dt-tbl art-sc"><thead><tr><th>业务事项</th><th>利润表</th><th>资产负债表</th><th>现金流量表</th></tr></thead><tbody>'
-      + rows.map(function (r) {
-          return "<tr><td>" + esc(r.no) + "</td><td>" + esc(r.is) + "</td><td>" + esc(r.bs)
-            + "</td><td>" + esc(r.cf) + "</td></tr>";
-        }).join("") + "</tbody></table></div>";
+  /* 竖列增减逻辑：期初余额 + 本期增减 = 期末余额 */
+  function artLedgerHTML(rows) {
+    return '<table class="dt-tbl art-ledger"><tbody>' + rows.map(function (r) {
+      const cls = r.cls ? ' class="' + r.cls + '"' : "";
+      const val = r.text != null ? esc(r.text) : (r.v == null ? "—" : fmtQian(r.v));
+      return "<tr" + cls + "><td>" + esc(r.label) + '</td><td class="n">' + val + "</td></tr>";
+    }).join("") + "</tbody></table>";
   }
 
-  /* 三表勾稽只保留关键数字与结论，且只展示与当前科目相关的勾稽主线 */
+  /* 三表勾稽说明：竖列增减逻辑（期初余额 + 本期增减 = 期末余额），只展示与当前科目相关的勾稽主线 */
   function articulationHTML(P, rowkey) {
     if (!P || !P.statements) return "";
     const rel = ART_REL[rowkey];
@@ -2811,7 +2807,7 @@
       return (r && r[ph || "cur"] != null) ? r[ph || "cur"] : null;
     };
     const qn = function (v) { return v == null ? "—" : fmtQian(v); };
-    const rows = [];
+    const blocks = [];
     const hasCase = function (c) { return rel.cases.indexOf(c) >= 0; };
 
     /* ① 利润表 ↔ 资产负债表：未分配利润 */
@@ -2832,12 +2828,17 @@
       const sInc = (sc != null && sp != null) ? Math.max(0, sc - sp) : 0;
       const calc = begin + parent - sInc;
       const residual = end - calc;
-      rows.push({
-        t: "① 利润表 ↔ 资产负债表<br>未分配利润",
-        nums: qn(begin) + " ＋ " + parentLabel + " " + qn(parent) + " − 提取盈余公积 " + qn(sInc)
-          + " ＝ " + qn(calc) + "；报表期末 " + qn(end) + "；差额 " + qn(residual)
-          + (parentNote ? "（" + parentNote + "）" : ""),
-        concl: "差额来自分红、其他调整等净影响；提取盈余公积是权益内部结转，核对归母未分配利润用归母净利润。"
+      blocks.push({
+        title: "① 利润表 ↔ 资产负债表 · 未分配利润",
+        html: artLedgerHTML([
+          { label: "期初未分配利润", v: begin, cls: "begin" },
+          { label: "加：" + parentLabel + (parentNote ? "（" + parentNote + "）" : ""), v: parent, cls: "add" },
+          { label: "减：提取盈余公积", v: sInc, cls: "sub" },
+          { label: "＝ 期末未分配利润（计算值）", v: calc, cls: "sum" },
+          { label: "报表期末未分配利润", v: end },
+          { label: "差额（报表期末 − 计算值）", v: residual, cls: "diff" }
+        ]),
+        note: "差额来自分红、其他调整等净影响；提取盈余公积为权益内部结转，核对归母未分配利润采用归母净利润。"
       });
     }
 
@@ -2849,24 +2850,30 @@
       const fxV = fx == null ? 0 : fx;
       const calc = cBegin + ocf + icf + fin + fxV;
       const diff = cEnd - calc;
-      let concl = Math.abs(diff) < 1 ? "与报表期末现金及现金等价物一致。" : "与报表期末存在差异，需对照年报。";
+      const rows = [
+        { label: "期初现金及现金等价物", v: cBegin, cls: "begin" },
+        { label: "加：经营活动产生的现金流量净额", v: ocf, cls: "add" },
+        { label: "加：投资活动产生的现金流量净额", v: icf, cls: "add" },
+        { label: "加：筹资活动产生的现金流量净额", v: fin, cls: "add" }
+      ];
+      if (fx != null) rows.push({ label: "加：汇率变动对现金及现金等价物的影响", v: fxV, cls: "add" });
+      rows.push(
+        { label: "＝ 期末现金及现金等价物（计算值）", v: calc, cls: "sum" },
+        { label: "报表期末现金及现金等价物", v: cEnd },
+        { label: "差额（报表期末 − 计算值）", v: diff, cls: "diff" }
+      );
+      let note = Math.abs(diff) < 1 ? "计算值与报表期末现金及现金等价物一致。" : "计算值与报表期末存在差异，需对照年报核对。";
       const bsCash = g("bs", "cash");
       if (bsCash != null) {
         const gap = bsCash - cEnd;
-        concl += "货币资金 " + qn(bsCash) + "，差额 " + qn(gap)
-          + (bsCash ? "（占 " + (gap / bsCash * 100).toFixed(1) + "%）" : "")
-          + " 为受限资金等口径差（现金等价物≠货币资金）。";
+        note += "资产负债表货币资金 " + qn(bsCash) + "，与现金及现金等价物相差 " + qn(gap)
+          + (bsCash ? "（占货币资金 " + (gap / bsCash * 100).toFixed(1) + "%）" : "")
+          + "，差额主要对应受限资金、定期存款等不属于现金等价物的项目。";
       }
-      rows.push({
-        t: "② 现金流量表 ↔ 资产负债表<br>现金及现金等价物",
-        nums: qn(cBegin) + " ＋ 经营 " + qn(ocf) + " ＋ 投资 " + qn(icf) + " ＋ 筹资 " + qn(fin)
-          + (fxV ? " ＋ 汇率 " + qn(fxV) : "") + " ＝ " + qn(calc) + "；报表期末 " + qn(cEnd)
-          + "；差额 " + qn(diff) + (Math.abs(diff) < 1 ? "（一致）" : "（存在差异）"),
-        concl: concl
-      });
+      blocks.push({ title: "② 现金流量表 ↔ 资产负债表 · 现金及现金等价物", html: artLedgerHTML(rows), note: note });
     }
 
-    /* ③ 利润表 ↔ 现金流量表：净利润调整 */
+    /* ③ 利润表 ↔ 现金流量表：净利润调节 */
     const cfsRows = (P.statements.cfs && P.statements.cfs.rows) || [];
     if (hasCase("netprofit") && cfsRows.length && ocf != null) {
       const cv = function (k) {
@@ -2876,34 +2883,53 @@
       const npCfs = cv("s_net_profit");
       const np = npCfs != null ? npCfs : npt;
       if (np != null) {
-        const keys = ["s_impair", "s_credit", "s_dep", "s_amort", "s_lt_prepaid", "s_disposal", "s_fv",
-          "s_fin", "s_invest", "s_dta", "s_dtl", "s_inv", "s_ar", "s_ap", "s_other"];
+        const defs = [
+          ["s_impair", "资产减值准备"], ["s_credit", "信用减值损失"],
+          ["s_dep", "固定资产折旧"], ["s_amort", "无形资产摊销"], ["s_lt_prepaid", "长期待摊费用摊销"],
+          ["s_disposal", "处置长期资产的损失（收益以负数列示）"], ["s_fv", "公允价值变动损失（收益以负数列示）"],
+          ["s_fin", "财务费用（收益以负数列示）"], ["s_invest", "投资损失（收益以负数列示）"],
+          ["s_dta", "递延所得税资产减少（增加以负数列示）"], ["s_dtl", "递延所得税负债增加（减少以负数列示）"],
+          ["s_inv", "存货的减少（增加以负数列示）"], ["s_ar", "经营性应收项目的减少（增加以负数列示）"],
+          ["s_ap", "经营性应付项目的增加（减少以负数列示）"], ["s_other", "其他"]
+        ];
+        const adjRows = [];
         let adj = 0;
-        keys.forEach(function (k) { const v = cv(k); if (v != null) adj += v; });
+        defs.forEach(function (d) {
+          const v = cv(d[0]);
+          if (v != null && Math.abs(v) > 0) {
+            adj += v;
+            adjRows.push({ label: "加：" + d[1], v: v, cls: "add" });
+          }
+        });
         const calc = np + adj;
         const diff = ocf - calc;
         const ratio = np ? ocf / np : null;
-        rows.push({
-          t: "③ 利润表 ↔ 现金流量表<br>净利润调整",
-          nums: "净利润 " + qn(np) + " ＋ 调整项 " + qn(adj) + " ＝ " + qn(calc)
-            + "；报表经营现金流 " + qn(ocf) + "；差额 " + qn(diff)
-            + (Math.abs(diff) < 1 ? "（一致）" : "（补充资料未完整解析或含其他调整项）")
-            + (ratio != null ? "；净现比 " + ratio.toFixed(2) + "×" : ""),
-          concl: Math.abs(diff) < 1
-            ? "折旧摊销、减值等非现金项目加回，经营性应收/存货/应付变动调整后与报表一致。"
-            : "补充资料可取得调整项不足以完全勾稽，差额需对照年报补充资料核对，不能据此认定勾稽错误。"
+        const rows = [{ label: "净利润", v: np, cls: "begin" }];
+        if (adjRows.length) adjRows.forEach(function (x) { rows.push(x); });
+        else rows.push({ label: "加：补充资料调整项合计", v: adj, cls: "add" });
+        rows.push(
+          { label: "＝ 经营活动现金流量净额（计算值）", v: calc, cls: "sum" },
+          { label: "报表经营活动现金流量净额", v: ocf },
+          { label: "差额（报表 − 计算值）", v: diff, cls: "diff" }
+        );
+        if (ratio != null) rows.push({ label: "净现比（经营活动现金流量净额 ÷ 净利润）", text: ratio.toFixed(2) + "×", cls: "ratio" });
+        blocks.push({
+          title: "③ 利润表 ↔ 现金流量表 · 净利润调节",
+          html: artLedgerHTML(rows),
+          note: Math.abs(diff) < 1
+            ? "折旧摊销、减值等非付现项目加回，并经经营性应收、存货、应付变动调整后与报表一致。"
+            : "补充资料可取得的调整项不足以完全勾稽，差额需对照年报补充资料核对，不能据此认定勾稽错误。"
         });
       }
     }
-    if (!rows.length) return "";
+    if (!blocks.length) return "";
     return '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">三表勾稽说明</span>'
-      + '<span class="dt-sec-n">仅列与本科目相关的勾稽主线</span></div>'
-      + '<table class="dt-tbl art-cmp"><tbody>' + rows.map(function (r) {
-          return '<tr><td class="art-t">' + r.t + '</td><td><div class="art-num">' + esc(r.nums)
-            + '</div><div class="art-concl">' + esc(r.concl) + "</div></td></tr>";
-        }).join("") + "</tbody></table>"
-      + '<div class="cal-note">口径：未分配利润按归母口径；现金及现金等价物≠货币资金（受限资金需剔除）；净利润调整的余额变动用经营性口径。</div></div>'
-      + bizScenarioHTML(rowkey, rel.scenarios);
+      + '<span class="dt-sec-n">竖列增减逻辑 · 期初余额 + 本期增减 = 期末余额</span></div>'
+      + blocks.map(function (b) {
+          return '<div class="art-case"><div class="art-case-h">' + esc(b.title) + "</div>"
+            + b.html + '<div class="art-concl">' + esc(b.note) + "</div></div>";
+        }).join("")
+      + '<div class="cal-note">口径：未分配利润按归母口径；现金及现金等价物≠货币资金（受限资金需剔除）；净利润调节采用现金流量表补充资料口径。</div></div>';
   }
 
   /* 第五层：关键指标速览 */
@@ -3201,26 +3227,26 @@
       + (anchorG != null ? "。对照" + anchorName + "同比 " + AN.g(anchorG) + "，该科目" + (faster ? "扩张快于业务规模，占比在上升" : slower ? "增速慢于业务规模，占比在下降" : "与业务规模大体同步") : "")
       + "。";
     const paragraphs = [];
-    paragraphs.push("先看规模与占比。" + name + (v >= p ? "增加 " : "减少 ") + AN.amt(Math.abs(v - p)) + "，增速 " + AN.g(chg) + (anchorG != null ? "；同期" + anchorName + "同比 " + AN.g(anchorG) + "，两者相差 " + (gap != null ? Math.abs(gap * 100).toFixed(2) + " 个百分点" : "—") + "。" : "。")
-      + (shareD != null ? "占比由 " + AN.pct(shareP) + " 变为 " + AN.pct(shareC) + "（" + AN.ppw(shareD) + "），" + (Math.abs(shareD) < 0.002 ? "基本稳定，变动不构成主要矛盾。" : shareD > 0 ? "占比在上升，需要留意其对资产/收入结构的拉动。" : "占比在下降，对整体结构的影响在减弱。") : ""));
+    paragraphs.push("规模与结构方面，" + name + (v >= p ? "增加 " : "减少 ") + AN.amt(Math.abs(v - p)) + "，增速 " + AN.g(chg) + (anchorG != null ? "；同期" + anchorName + "同比 " + AN.g(anchorG) + "，两者相差 " + (gap != null ? Math.abs(gap * 100).toFixed(2) + " 个百分点" : "—") + "。" : "。")
+      + (shareD != null ? "占比由 " + AN.pct(shareP) + " 变为 " + AN.pct(shareC) + "（" + AN.ppw(shareD) + "），" + (Math.abs(shareD) < 0.002 ? "基本稳定，变动不显著。" : shareD > 0 ? "占比上升，需关注其对资产或收入结构的影响。" : "占比下降，对整体结构的影响减弱。") : ""));
     if (c.look && c.look.lines && c.look.lines.length) {
-      paragraphs.push("附注构成上：" + c.look.lines.join(""));
+      paragraphs.push("附注构成方面，" + c.look.lines.join(""));
     } else if (c.d && c.d.composition && c.d.composition.status !== "found") {
-      paragraphs.push("附注没有提取到这一项的构成明细，无法判断增量来自哪一条明细；能确认的只有规模、增速与占比的边际变化，再往下写就是推测。");
+      paragraphs.push("附注未提取到该项构成明细，无法拆分增量来源；可确认的仅为规模、增速与占比的边际变化。");
     }
-    let p3 = "怎么判断？";
-    if (profitKey) p3 += faster ? "利润增速快于收入，利润率在改善；要确认增量来自主营毛利与费用率改善，还是非经常性损益。" : slower ? "利润增速慢于收入，利润率被成本或费用压缩，需要拆开毛利率与期间费用率找原因。" : "利润与收入增速接近，利润率大体稳定。";
-    else if (lossKey) p3 += faster ? "费用/损失增长快于收入，对利润形成挤压，需要判断是一次性计提还是趋势性上升。" : slower ? "费用/损失增速慢于收入，对利润的拖累在减轻。" : "费用/损失与收入增速接近，对利润率的边际影响有限。";
-    else if (gainKey) p3 += faster ? "收益增长快于收入，对利润有正向贡献，但要区分经常性与非经常性损益。" : slower ? "收益增长慢于收入，对利润的增量贡献有限。" : "收益与收入增速接近，对利润率影响有限。";
+    let p3 = "从边际变化看，";
+    if (profitKey) p3 += faster ? "利润增速快于收入，利润率改善；需进一步区分主营业务毛利、期间费用率与非经常性损益的贡献。" : slower ? "利润增速慢于收入，利润率受成本或期间费用挤压，需拆解毛利率与期间费用率。" : "利润与收入增速接近，利润率大体稳定。";
+    else if (lossKey) p3 += faster ? "费用或损失增速快于收入，对利润形成挤压，需区分一次性计提与趋势性上升。" : slower ? "费用或损失增速慢于收入，对利润的拖累减轻。" : "费用或损失与收入增速接近，对利润率的边际影响有限。";
+    else if (gainKey) p3 += faster ? "收益增长快于收入，对利润形成正向贡献，但需区分经常性与非经常性损益。" : slower ? "收益增长慢于收入，对利润的增量贡献有限。" : "收益与收入增速接近，对利润率影响有限。";
     else if (c.stmt === "bs") {
-      if (faster && verdict === "watch") p3 += "增速快于总资产且占比上升，可能是业务扩张带来的自然增加，也可能是结构变化或并表；在缺少附注明细的情况下，先列为需要跟踪的边际变化。";
-      else if (faster) p3 += "增速快于总资产，但占总资产 " + AN.pct(shareC) + "、占比变化 " + AN.ppw(shareD) + "，体量有限，暂不构成结构性问题；若占比持续上升再跟踪。";
-      else if (slower) p3 += "增速慢于总资产，占比在下降，说明这一项没有成为资产扩张的主要推手；若下期反超总资产增速，再重新评估。";
-      else if (anchorG == null) p3 += "资产总计是报表规模基准，本身没有占比含义；结构变化要看各分项的占比与增速。";
-      else p3 += "与总资产增速接近，占比基本稳定，单看余额变化不能说明经营好坏，需要结合对应科目一起看。";
-    } else if (c.stmt === "is") p3 += faster ? "增速快于收入，占比在上升，需要看它属于经营性投入还是非经常性项目。" : slower ? "增速慢于收入，占比在下降，对利润率的边际影响有限。" : "与收入增速接近，对利润率的边际影响有限。";
-    else if (c.stmt === "cf") p3 += anchorG != null ? "现金流项目要看它与收入或成本的匹配程度；单期变动可能来自收付节奏，需结合应收、应付与存货的变动一起看。" : "现金流项目单期变动可能来自收付节奏与理财、融资安排，需要结合经营现金流、投资与筹资的对应行项目一起看。";
-    else p3 += "需要结合对应的资产负债表与利润表项目一起看，单看余额变化不能说明经营好坏。";
+      if (faster && verdict === "watch") p3 += "增速快于总资产且占比上升，可能来自业务扩张的自然增加，也可能来自结构变化或并表；在缺少附注明细的情况下，列为需跟踪的边际变化。";
+      else if (faster) p3 += "增速快于总资产，但占总资产 " + AN.pct(shareC) + "、占比变化 " + AN.ppw(shareD) + "，体量有限，暂不构成结构性问题；若占比持续上升则需进一步跟踪。";
+      else if (slower) p3 += "增速慢于总资产，占比下降，表明该项并非资产扩张的主要驱动因素；若下期反超总资产增速，再重新评估。";
+      else if (anchorG == null) p3 += "资产总计为报表规模基准，本身不具备占比含义；结构变化需结合各分项占比与增速分析。";
+      else p3 += "与总资产增速接近，占比基本稳定，仅凭余额变动不足以判断经营质量，需结合对应科目分析。";
+    } else if (c.stmt === "is") p3 += faster ? "增速快于收入，占比上升，需判断其属于经营性投入还是非经常性项目。" : slower ? "增速慢于收入，占比下降，对利润率的边际影响有限。" : "与收入增速接近，对利润率的边际影响有限。";
+    else if (c.stmt === "cf") p3 += anchorG != null ? "现金流项目需考察其与收入或成本的匹配程度；单期变动可能来自收付节奏，应结合应收、应付与存货变动分析。" : "现金流项目单期变动可能受收付节奏及理财、融资安排影响，需结合经营、投资与筹资活动对应项目分析。";
+    else p3 += "需结合对应资产负债表与利润表项目分析，仅凭余额变动不足以判断经营质量。";
     paragraphs.push(p3);
     const boundary = [
       anchorG != null ? (faster ? "若下期增速回落到基准以下、占比不再上升，则本期更像阶段性变化；若继续快于基准且占比上升，需要查附注明细确认来源。" : "若下期增速反超基准、占比转为上升，需要重新评估这一项对结构的影响。")
@@ -3418,12 +3444,12 @@
       + (rate != null ? "整体跌价计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "），" + (rateD > 0.002 ? "在收紧" : rateD < -0.002 ? "在放松" : "基本持平") + "。" : "")
       + (verdict === "good" ? "从增速对比看，存货没有积压，去库存对现金流与跌价压力偏有利。" : verdict === "watch" ? "增速快于成本且计提未上调，是需要重点核查的组合。" : "存货与成本基本同步，当前数据不足以判断是主动备货还是被动积压。");
     const paragraphs = [];
-    paragraphs.push("先看规模与周转。存货增速（" + AN.g(gv) + "）" + (faster ? "快于" : slower ? "慢于" : "接近") + "营业成本（" + AN.g(gCost) + "）"
-      + (dayC != null && dayP != null ? "，期末余额口径周转天数由 " + AN.days(dayP) + " 变为 " + AN.days(dayC) + (dayC > dayP ? "，周转在放慢" : "，周转在加快") : "")
+    paragraphs.push("规模与周转方面，存货增速（" + AN.g(gv) + "）" + (faster ? "快于" : slower ? "慢于" : "接近") + "营业成本（" + AN.g(gCost) + "）"
+      + (dayC != null && dayP != null ? "，期末余额口径周转天数由 " + AN.days(dayP) + " 变为 " + AN.days(dayC) + (dayC > dayP ? "，周转放缓" : "，周转加快") : "")
       + (c.gRev != null ? "；同期营业收入 " + AN.g(c.gRev) : "") + "。"
-      + (slower ? "在收入增长的同时存货增速低于成本，说明本期不是靠囤货支撑销售，库存消化偏快。" : faster ? "存货跑在成本前面，周转在放慢；但单看余额无法区分「为订单备货」与「需求不及预期」。" : "存货与成本同速增长，周转没有明显变化。"));
+      + (slower ? "存货增速低于营业成本增速，库存消耗快于成本结转，未见囤货迹象。" : faster ? "存货增速快于营业成本，周转放缓；但仅凭余额无法区分「订单备货」与「需求不及预期」。" : "存货与营业成本同速增长，周转速度无明显变化。"));
     if (im && tot) {
-      let p2 = "再看结构与跌价。期末存货原值 " + AN.amt(tot.gross) + "，跌价准备 " + AN.amt(tot.prov) + "，计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）";
+      let p2 = "结构与跌价准备方面，期末存货原值 " + AN.amt(tot.gross) + "，跌价准备 " + AN.amt(tot.prov) + "，计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "）";
       if (topCls && topCls.cur) {
         p2 += "；余额最大的「" + topCls.label + "」占 " + AN.pct(topShareC) + "（上期 " + AN.pct(topShareP) + "），本身同比 " + AN.g(cg(topCls.cur.gross, topCls.prev && topCls.prev.gross)) + "，计提比例 " + AN.pct(topCls.cur.rate) + "（上期 " + AN.pct(topCls.prev && topCls.prev.rate) + "）";
       }
@@ -3436,21 +3462,21 @@
           + (mv.reversal != null ? "、转回 " + AN.amt(mv.reversal) : "")
           + (mv.writeoff != null ? "、转销/核销 " + AN.amt(mv.writeoff) : "")
           + "，期末 " + AN.amt(mv.close) + "，准备净额" + (mv.close >= mv.open ? "增加 " : "减少 ") + AN.amt(Math.abs(mv.close - mv.open)) + "。"
-          + (mv.charge > Math.abs(mv.close - mv.open) ? "计提额大于准备净增，说明本期同时发生了转销或转回，风险在账面上被部分出清。" : "");
+          + (mv.charge > Math.abs(mv.close - mv.open) ? "计提额大于准备净额变动，说明本期同时发生转销或转回，部分减值风险已出表。" : "");
       }
       paragraphs.push(p2);
     } else if (c.look && c.look.lines && c.look.lines.length) {
       paragraphs.push("附注构成上：" + c.look.lines.join(""));
     }
-    let p3 = "怎么判断？";
+    let p3 = "从边际变化看，";
     if (faster) {
-      p3 += "存货增速快于成本，若对应在手订单增加，属于主动备货；若收入增速也在放缓、成品库存占比上升且跌价计提比例不升，则更像积压。"
-        + (rateD != null && rateD > 0.002 ? "本期计提比例" + AN.ppw(rateD) + "，公司在计提端已经反映了一部分风险。" : "本期计提比例没有明显上调，这是需要警惕的点。");
+      p3 += "存货增速快于营业成本，若对应在手订单增加，属主动备货；若收入增速同步放缓、成品库存占比上升且跌价准备计提比例未上调，则更接近积压。"
+        + (rateD != null && rateD > 0.002 ? "本期计提比例" + AN.ppw(rateD) + "，减值端已反映部分风险。" : "本期计提比例未明显上调，需重点跟踪。");
     } else if (slower) {
-      p3 += "存货增速慢于成本，去库存对现金流和跌价压力偏有利；"
-        + (rate != null ? "整体计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "），" + (rateD != null && rateD > 0.005 ? "计提在收紧，说明公司对部分类别更谨慎，不等于整体积压。" : "没有通过少提跌价来美化利润的迹象。") : "");
+      p3 += "存货增速慢于营业成本，去库存对经营现金流与跌价压力偏有利；"
+        + (rate != null ? "整体计提比例 " + AN.pct(rate) + "（上期 " + AN.pct(rateP) + "），" + (rateD != null && rateD > 0.005 ? "计提比例上升，说明公司对部分类别更审慎，并不代表整体积压。" : "未见通过少提跌价准备调节利润的迹象。") : "");
     } else {
-      p3 += "存货与成本同向，需要结合收入、在手订单与库龄判断备货性质；现有附注没有库龄与订单数据。";
+      p3 += "存货与营业成本同向变动，需结合收入、在手订单与库龄判断备货性质；现有附注未提供库龄与订单数据。";
     }
     paragraphs.push(p3);
     const boundary = [
@@ -3527,41 +3553,41 @@
       + (ocf != null ? "经营现金流 " + AN.amt(ocf) + "（同比 " + AN.g(cg(ocf, ocfP)) + "），净现比 " + AN.x(ratio) + "（上期 " + AN.x(ratioP) + "）" + (sap != null ? "，其中经营性应付项目增加 " + AN.amt(sap) + "，占经营现金流 " + AN.pct(sapRatio) : "") + "。" : "")
       + (verdict === "watch"
         ? (sapRatio != null && sapRatio > 0.25
-          ? (reclass ? "把应付票据合起来看，对上游的总占用并没有明显快于成本，但经营现金流对经营性应付增加依赖较高，这部分改善的可持续性要打折。" : "应付跑在成本前面，且现金流改善对占用上游依赖较高，这部分改善的可持续性要打折。")
-          : "应付跑在成本前面，需要跟踪付款周期是否继续拉长，以及现金流是否同步改善。")
-        : reclass ? "单看应付账款增速会以为在拉长账期，合上应付票据后更像结算结构变化，暂未见整体占用上游增加。" : "应付没有明显快于成本，暂未见靠拖长账期改善现金流的迹象。");
+          ? (reclass ? "合并应付票据后，对上游的总占用并未明显快于营业成本，但经营现金流对经营性应付项目增加的依赖度偏高，该部分改善的可持续性需审慎评估。" : "应付账款增速快于营业成本，且经营现金流对占用上游资金的依赖度偏高，该部分改善的可持续性需审慎评估。")
+          : "应付账款增速快于营业成本，需跟踪付款周期是否继续拉长，以及现金流是否同步改善。")
+        : reclass ? "仅看应付账款增速易被解读为账期拉长，合并应付票据后更接近结算结构变化，暂未见对上游整体占用增加。" : "应付账款增速未明显快于营业成本，暂未见通过拖长账期改善现金流的迹象。");
     const paragraphs = [];
-    let p1 = "先看应付为什么增加。营业成本同比 " + AN.g(gCost) + "，应付账款同比 " + AN.g(gv) + "，"
-      + (faster ? "应付跑在成本前面 " + Math.abs(gap * 100).toFixed(2) + " 个百分点，要么采购规模扩张快于成本确认，要么付款周期在拉长。"
-        : slower ? "应付慢于成本，采购付款没有明显拖延。" : "两者增速接近，应付随业务规模自然增长。");
+    let p1 = "从应付账款与营业成本的匹配看，营业成本同比 " + AN.g(gCost) + "，应付账款同比 " + AN.g(gv) + "，"
+      + (faster ? "应付账款增速快于营业成本 " + Math.abs(gap * 100).toFixed(2) + " 个百分点，可能来自采购规模扩张快于成本结转，也可能来自付款周期拉长。"
+        : slower ? "应付账款增速慢于营业成本，采购付款节奏未见明显拖延。" : "两者增速接近，应付账款随业务规模自然增长。");
     if (npay != null) {
       p1 += "同期应付票据 " + AN.amt(npay) + "，同比 " + AN.g(gNpay)
-        + (gAll != null ? "；把两项合起来看是 " + AN.amt(allC) + "，同比 " + AN.g(gAll) + "，" + (allFaster ? "仍快于" : allSlower ? "反而慢于" : "与") + "营业成本（" + AN.g(gCost) + "）" + (allFaster ? "，总占用在上升。" : allSlower ? "，说明票据下降抵消了应付账款的增长，结算方式在变、对上游的总占用没有增加。" : "接近，总占用大体稳定。") : "。")
-        + (gNpay != null && gNpay < -0.05 && gv > 0 ? "单看应付账款会得出付款周期拉长的结论，合看才能避免误判。" : "");
+        + (gAll != null ? "；两项合计 " + AN.amt(allC) + "，同比 " + AN.g(gAll) + "，" + (allFaster ? "仍快于" : allSlower ? "反而慢于" : "与") + "营业成本（" + AN.g(gCost) + "）" + (allFaster ? "，对上游资金占用上升。" : allSlower ? "，票据下降抵消了应付账款增长，结算方式变化、对上游总占用未增加。" : "接近，总占用大体稳定。") : "。")
+        + (gNpay != null && gNpay < -0.05 && gv > 0 ? "仅看应付账款会误判为付款周期拉长，需与应付票据合并判断。" : "");
     }
     const buy = c.ab("cf", "buy_goods"), buyP = c.ab("cf", "buy_goods", "prev");
-    if (buy != null) p1 += "现金流量表里购买商品、接受劳务支付的现金同比 " + AN.g(cg(buy, buyP)) + "。";
+    if (buy != null) p1 += "现金流量表中购买商品、接受劳务支付的现金同比 " + AN.g(cg(buy, buyP)) + "。";
     paragraphs.push(p1);
     if (ocf != null && np != null) {
-      let p2 = "再看现金流质量。经营现金流净额 " + AN.amt(ocf) + "，同比 " + AN.g(cg(ocf, ocfP)) + "，净利润同比 " + AN.g(cg(np, npp)) + "，净现比由 " + AN.x(ratioP) + " 变为 " + AN.x(ratio) + "。";
+      let p2 = "从经营现金流质量看，经营活动现金流量净额 " + AN.amt(ocf) + "，同比 " + AN.g(cg(ocf, ocfP)) + "，净利润同比 " + AN.g(cg(np, npp)) + "，净现比由 " + AN.x(ratioP) + " 变为 " + AN.x(ratio) + "。";
       if (sap != null) {
-        p2 += "补充资料显示经营性应付项目增加 " + AN.amt(sap) + "（占经营现金流 " + AN.pct(sapRatio) + "）"
+        p2 += "补充资料显示经营性应付项目增加 " + AN.amt(sap) + "（占经营活动现金流量净额 " + AN.pct(sapRatio) + "）"
           + (sar != null ? "，同期经营性应收项目" + (sar >= 0 ? "减少 " : "增加 ") + AN.amt(Math.abs(sar)) : "") + "。";
-        if (sap > 0 && sapRatio > 0.3) p2 += "这意味着现金流改善中有相当一部分来自占用上游资金，而不是利润或回款本身；一旦付款周期回归正常，现金流会反向回吐。";
-        else if (sap > 0) p2 += "应付增加对现金流有正向贡献，但占比不算高，利润与回款仍是主要来源。";
-        else p2 += "应付项目没有成为现金流的主要来源。";
+        if (sap > 0 && sapRatio > 0.3) p2 += "这意味着经营现金流中有相当一部分来自对上游资金的占用，而非利润或回款本身；若付款周期回归常态，该部分现金流将发生回吐。";
+        else if (sap > 0) p2 += "应付项目增加对现金流有正向贡献，但占比有限，利润与回款仍是主要来源。";
+        else p2 += "应付项目未成为经营现金流的主要来源。";
       } else {
         p2 += "补充资料未完整解析出经营性应付项目，无法量化应付对现金流的贡献，需对照年报补充资料核对。";
       }
       paragraphs.push(p2);
     }
-    let p3 = "怎么判断？";
-    if (reclass && sapRatio != null && sapRatio > 0.3) p3 += "把应付票据和应付账款合起来看，对上游的总占用并没有明显快于成本，所以不能仅凭应付账款增速认定「拉长账期美化现金流」；但经营现金流对经营性应付增加（" + AN.pct(sapRatio) + "）依赖偏高，这部分改善仍带有时间差成分，需要结合其他应付款明细核对。";
-    else if (reclass) p3 += "单看应付账款增速快于成本会以为公司在拉长账期，但把应付票据合起来看，两项合计" + (allSlower ? "慢于" : "接近") + "营业成本，本期更像结算方式从票据转向赊账；判断是否占用上游资金，应看两项合计而不是单看应付账款。";
-    else if (faster && sapRatio != null && sapRatio > 0.3) p3 += "应付增速快于成本、经营现金流又高度依赖应付增加，说明本期现金流改善的一部分是「时间差」而非经营改善；如果下期应付增速回落，现金流大概率同步回落，应重点看扣除应付影响后的利润与回款质量。";
-    else if (faster) p3 += "应付增速快于成本，存在付款周期拉长的迹象，但尚不足以认定占用上游资金；需要看逾期明细与票据结算比例。";
-    else if (slower) p3 += "应付没有跑在成本前面，说明公司没有通过拖长账期来美化现金流；付款节奏与采购规模基本匹配。";
-    else p3 += "应付与成本同向，暂不需要特别解读，继续观察是否出现持续快于成本的增长。";
+    let p3 = "综合来看，";
+    if (reclass && sapRatio != null && sapRatio > 0.3) p3 += "合并应付票据后，对上游的总占用并未明显快于营业成本，不能仅凭应付账款增速认定「拉长账期美化现金流」；但经营现金流对经营性应付项目增加（" + AN.pct(sapRatio) + "）依赖偏高，该部分改善仍带有时间差成分，需结合其他应付款明细核对。";
+    else if (reclass) p3 += "仅看应付账款增速快于营业成本易误判为账期拉长；合并应付票据后，两项合计" + (allSlower ? "慢于" : "接近") + "营业成本，本期更接近结算方式由票据转向赊账；衡量对上游资金的占用应看两项合计。";
+    else if (faster && sapRatio != null && sapRatio > 0.3) p3 += "应付账款增速快于营业成本，且经营现金流高度依赖经营性应付项目增加，说明本期现金流改善中一部分来自付款时间差而非经营改善；若下期应付增速回落，现金流大概率同步回落，应重点考察剔除应付影响后的利润与回款质量。";
+    else if (faster) p3 += "应付账款增速快于营业成本，存在付款周期拉长的迹象，但尚不足以认定占用上游资金，需核对逾期明细与票据结算比例。";
+    else if (slower) p3 += "应付账款增速慢于营业成本，未见通过拖长账期改善现金流的迹象；付款节奏与采购规模基本匹配。";
+    else p3 += "应付账款与营业成本同向变动，暂无需特别解读，继续观察是否出现持续快于营业成本的增长。";
     paragraphs.push(p3);
     const boundary = [
       reclass ? "若下期两项合计仍慢于成本，说明只是结算结构在票据与赊账之间切换；若两项合计转为快于成本，才说明在拉长付款周期。" : (faster ? "若下期应付增速回落到成本增速以下，且经营现金流没有明显下滑，说明本期更多是采购/结算节奏而非持续占用上游。" : "若下期应付增速反超成本、经营现金流改善又主要来自应付增加，需要重新评估现金流质量。"),
@@ -3645,19 +3671,19 @@
       + (commC != null ? "票据结构上，商业承兑占比 " + AN.pct(commC) + "（上期 " + AN.pct(commP) + "）" + (bankC != null ? "，银行承兑占比 " + AN.pct(bankC) + "（上期 " + AN.pct(bankP) + "）" : "") + "。" : "附注没有拆分银行/商业承兑结构。")
       + tail;
     const paragraphs = [];
-    let p1 = "先看票据本身的变化。应收票据同比 " + AN.g(gv)
+    let p1 = "从票据及应收项目结构看，应收票据同比 " + AN.g(gv)
       + (ar != null ? "，应收账款同比 " + AN.g(gAr) : "")
       + (fr != null ? "，应收款项融资同比 " + AN.g(gFr) : "") + "；";
     if (gv != null && Math.abs(gv) > 0.3 && gFr != null && gFr < -0.1) {
-      p1 += "票据和应收款项融资一增一减，通常只是票据在「以公允价值计量」与「摊余成本计量」之间重分类（或背书/贴现后终止确认），" + comboShort + "同比 " + AN.g(gAll) + "，"
-        + (gAll < gRev - 0.03 ? "说明整体回款占用在下降，单看应收票据的增幅会得出相反结论。" : "合并看才是对回款占用的真实影响。");
+      p1 += "应收票据与应收款项融资一增一减，通常对应票据在「以公允价值计量」与「摊余成本计量」之间的重分类（或背书、贴现后终止确认），" + comboShort + "同比 " + AN.g(gAll) + "，"
+        + (gAll < gRev - 0.03 ? "整体回款占用在下降，仅看应收票据增幅会得出相反结论。" : "需合并观察才能反映对回款占用的真实影响。");
     } else {
       p1 += comboShort + "同比 " + AN.g(gAll) + "，与营业收入（" + AN.g(gRev) + "）相比" + (combinedUp ? "更快" : combinedDown ? "更慢" : "接近") + "，"
-        + (combinedUp ? "回款中票据/赊账占用在上升。" : combinedDown ? "回款占用在下降。" : "回款方式没有明显变化。");
+        + (combinedUp ? "回款中票据与赊销占用上升。" : combinedDown ? "回款占用下降。" : "回款方式无明显变化。");
     }
     paragraphs.push(p1);
     if (nq) {
-      let p2 = "再看票据质量。";
+      let p2 = "从票据质量看，";
       if (commC != null) {
         p2 += "商业承兑占比 " + AN.pct(commC) + "（上期 " + AN.pct(commP) + (Math.abs(commD || 0) < 0.0005 ? "，与上期持平" : "，" + AN.ppw(commD)) + "）"
           + (bankC != null ? "，银行承兑占比 " + AN.pct(bankC) + "（上期 " + AN.pct(bankP) + "）" : "") + "；"
@@ -3668,13 +3694,13 @@
       if (endorsed != null) p2 += "已背书或贴现但未终止确认 " + AN.amt(endorsed) + "，占余额 " + AN.pct(grossC ? endorsed / grossC : null) + "，这部分仍保留兑付风险。";
       paragraphs.push(p2);
     }
-    let p3 = "怎么判断？";
-    if (combinedDown) p3 += "从" + comboShort + "看，票据没有成为新增的回款占用，反而在下降；单看应收票据的同比大增主要是分类变化。";
-    else if (combinedUp && commC != null && commC > 0.2) p3 += comboLabel + "快于收入，且商业承兑占比偏高，票据质量是本期需要跟踪的边际变化。";
-    else if (combinedUp) p3 += comboLabel + "增速快于收入 " + Math.abs((gAll - gRev) * 100).toFixed(2) + " 个百分点，回款中票据/赊账占用在上升；"
-      + (commC != null && commC <= 0.2 ? "不过票据以银行承兑为主，兑付风险有限，更值得看的是应收账款账龄与回款。" : "需要结合应收账款账龄与回款判断。");
-    else p3 += "票据结构与合计规模都没有明显恶化，更多是回款方式在票据、应收账款与应收款项融资之间的分布变化。";
-    if (endorsed != null && grossC && endorsed / grossC > 0.2) p3 += "未终止确认的背书/贴现占比不低，需关注到期兑付与追索风险。";
+    let p3 = "综合来看，";
+    if (combinedDown) p3 += "从" + comboShort + "看，票据未形成新增回款占用，余额反而下降；应收票据同比大幅增加主要来自科目重分类。";
+    else if (combinedUp && commC != null && commC > 0.2) p3 += comboLabel + "增速快于营业收入，且商业承兑占比偏高，票据质量是本期需跟踪的边际变化。";
+    else if (combinedUp) p3 += comboLabel + "增速快于营业收入 " + Math.abs((gAll - gRev) * 100).toFixed(2) + " 个百分点，回款中票据与赊销占用上升；"
+      + (commC != null && commC <= 0.2 ? "不过票据以银行承兑为主，兑付风险有限，更值得关注的是应收账款账龄与回款。" : "需结合应收账款账龄与回款判断。");
+    else p3 += "票据结构与合计规模均无明显恶化，更多是回款方式在应收票据、应收账款与应收款项融资之间的分布变化。";
+    if (endorsed != null && grossC && endorsed / grossC > 0.2) p3 += "未终止确认的背书或贴现占比不低，需关注到期兑付与追索风险。";
     paragraphs.push(p3);
     const boundary = [
       "若" + comboLabel + "增速继续快于收入，且商业承兑占比上升、票据坏账准备没有同步增加，需要下调票据质量判断。",
@@ -3733,7 +3759,7 @@
     if (gv != null && gv > 0.15 && cover != null && coverP != null && cover < coverP) {
       headline = "货币资金 " + AN.g(gv) + "，但短期有息负债增长更快，现金覆盖由 " + AN.x(coverP) + " 降至 " + AN.x(cover);
     } else if (gv != null && gv < -0.15) {
-      headline = "货币资金 " + AN.g(gv) + "，减少 " + AN.amt(Math.abs(v - p)) + (cover != null ? "；现金覆盖短债仍有 " + AN.x(cover) : "") + (icf != null && icf < 0 ? "，主要去向是投资净流出 " + AN.amt(icf) : "");
+      headline = "货币资金 " + AN.g(gv) + "，减少 " + AN.amt(Math.abs(v - p)) + (cover != null ? "；现金覆盖短债仍有 " + AN.x(cover) : "") + (icf != null && icf < 0 ? "，主要投向为投资活动净流出 " + AN.amt(icf) : "");
     } else if (cover != null && coverP != null && cover > coverP * 1.05) {
       headline = "货币资金基本稳定，短期有息负债下降，现金覆盖由 " + AN.x(coverP) + " 升至 " + AN.x(cover);
     } else if (gv != null && gv > 0.15) {
@@ -3747,43 +3773,45 @@
       + (lt != null ? "；长期借款 " + AN.amt(lt) + "（同比 " + AN.g(cg(lt, ltP)) + "）" : "") + "。"
       + (gap != null ? "报表货币资金与期末现金及现金等价物（" + AN.amt(cashEnd) + "）相差 " + AN.amt(Math.abs(gap)) + "，占货币资金 " + AN.pct(Math.abs(gap) / v) + "，差额主要是受限资金或不属于现金等价物的项目。" : "")
       + (verdict === "watch"
-        ? (cover != null && cover < 1.2 ? "现金覆盖短债不足 1.2 倍，需要先看受限资金与现金去向。"
-          : gv != null && gv < -0.15 ? "货币资金明显减少，需要先看现金去向与受限资金。"
-            : "现金覆盖倍数明显回落，短债增长快于现金，需要跟踪滚续安排。")
-        : verdict === "good" ? "现金对短债的覆盖在改善。" : "现金对短期债务的覆盖处于合理区间。");
+        ? (cover != null && cover < 1.2 ? "现金覆盖短债不足 1.2 倍，需结合受限资金与现金流向进一步核对。"
+          : gv != null && gv < -0.15 ? "货币资金明显减少，需核对现金流向与受限资金规模。"
+            : "现金覆盖倍数明显回落，短期债务增长快于货币资金，需跟踪债务滚续安排。")
+        : verdict === "good" ? "现金对短期债务的覆盖在改善。" : "现金对短期债务的覆盖处于合理区间。");
     const paragraphs = [];
-    let p1 = "先看现金从哪里来、到哪里去。经营现金流净额 " + AN.amt(ocf) + "（同比 " + AN.g(cg(ocf, ocfP)) + "）";
+    let p1 = "现金流量结构方面，经营活动现金流量净额 " + AN.amt(ocf) + "（同比 " + AN.g(cg(ocf, ocfP)) + "）";
     if (icf != null) p1 += "，投资活动" + (icf < 0 ? "净流出 " + AN.amt(icf) : "净流入 " + AN.amt(icf));
     if (finCf != null) p1 += "，筹资活动" + (finCf < 0 ? "净流出 " + AN.amt(finCf) : "净流入 " + AN.amt(finCf));
-    p1 += "，最终现金及现金等价物" + (cni >= 0 ? "净增 " : "净减 ") + AN.amt(Math.abs(cni)) + "（上期" + (cniP >= 0 ? "净增 " : "净减 ") + AN.amt(Math.abs(cniP)) + "）。";
+    p1 += "，现金及现金等价物" + (cni >= 0 ? "净增加 " : "净减少 ") + AN.amt(Math.abs(cni)) + "（上期" + (cniP >= 0 ? "净增 " : "净减 ") + AN.amt(Math.abs(cniP)) + "）。";
     if (ocf != null && icf != null) {
       const invOut = icf < 0 ? Math.abs(icf) : 0;
       const finOut = (finCf != null && finCf < 0) ? Math.abs(finCf) : 0;
       const need = invOut + finOut;
-      p1 += "投资" + (icf < 0 ? "净流出" : "净流入") + "相当于经营现金流的 " + AN.pct(invOut / Math.abs(ocf)) + "，";
+      p1 += icf < 0
+        ? "投资活动现金净流出相当于经营活动现金流量净额的 " + AN.pct(invOut / Math.abs(ocf)) + "，"
+        : "投资活动为现金净流入，未占用经营现金，";
       if (finCf != null && finCf < 0) {
         p1 += ocf >= need
-          ? "经营现金流足以同时覆盖投资与筹资净流出" + (cni != null ? "，现金净增加 " + AN.amt(cni) : "") + "。"
-          : "经营现金不足以同时覆盖投资与筹资净流出，缺口由存量现金或资产变现补足" + (cni != null ? "，现金净" + (cni >= 0 ? "增 " : "减 ") + AN.amt(Math.abs(cni)) : "") + "。";
+          ? "经营活动现金流量净额可同时覆盖投资与筹资净流出" + (cni != null ? "，现金及现金等价物净增加 " + AN.amt(cni) : "") + "。"
+          : "经营活动现金流量净额不足以覆盖投资与筹资净流出，缺口由存量现金或资产变现补足" + (cni != null ? "，现金及现金等价物净" + (cni >= 0 ? "增 " : "减 ") + AN.amt(Math.abs(cni)) : "") + "。";
       } else if (finCf != null && finCf >= 0) {
-        p1 += (ocf >= invOut ? "经营现金足以覆盖投资净流出" : "经营现金不足以覆盖投资净流出") + "；筹资端净流入 " + AN.amt(finCf) + "，外部资金留在账上。";
+        p1 += (ocf >= invOut ? "经营活动现金流量净额足以覆盖投资净流出" : "经营活动现金流量净额不足以覆盖投资净流出") + "；筹资活动净流入 " + AN.amt(finCf) + "，外部资金留存于账面。";
       } else {
-        p1 += ocf >= invOut ? "经营现金足以覆盖投资净流出。" : "经营现金不足以覆盖投资净流出。";
+        p1 += ocf >= invOut ? "经营活动现金流量净额足以覆盖投资净流出。" : "经营活动现金流量净额不足以覆盖投资净流出。";
       }
     }
     paragraphs.push(p1);
-    let p2 = "再看结构与收益。";
-    if (gap != null) p2 += "货币资金 " + AN.amt(v) + " 与现金及现金等价物 " + AN.amt(cashEnd) + " 差 " + AN.amt(Math.abs(gap)) + "（占 " + AN.pct(Math.abs(gap) / v) + "），差额来自受限资金、定期存款或应收利息等不能随时动用的部分；";
-    if (yieldC != null) p2 += "利息收入 " + AN.amt(ii) + " ÷ 两期平均货币资金 " + AN.amt(avg) + " ≈ " + AN.pct(yieldC) + "，可粗看为存款收益率（有财务公司的公司还含贷款利息，不能当纯存款利率）；";
-    if (c.look && c.look.lines && c.look.lines.length) p2 += "附注构成显示：" + c.look.lines[0];
-    paragraphs.push(p2);
-    let p3 = "怎么判断？";
+    const p2parts = [];
+    if (gap != null) p2parts.push("货币资金 " + AN.amt(v) + " 与期末现金及现金等价物 " + AN.amt(cashEnd) + " 相差 " + AN.amt(Math.abs(gap)) + "（占货币资金 " + AN.pct(Math.abs(gap) / v) + "），差额对应受限资金、定期存款或应收利息等非现金等价物项目");
+    if (yieldC != null) p2parts.push("按利息收入 " + AN.amt(ii) + " ÷ 两期平均货币资金 " + AN.amt(avg) + " 测算的隐含收益率约 " + AN.pct(yieldC) + "（粗口径，含财务公司利息收入，不等同于存款利率）");
+    if (c.look && c.look.lines && c.look.lines.length) p2parts.push("附注构成显示：" + String(c.look.lines[0]).replace(/[。；]$/, ""));
+    if (p2parts.length) paragraphs.push("货币资金构成与收益方面，" + p2parts.join("；") + "。");
+    let p3 = "短期偿债能力方面，";
     if (sdC != null) {
-      p3 += "一年内有息负债 " + AN.amt(sdC) + "（上期 " + AN.amt(sdP) + "），占总有息负债 " + AN.pct(sdC / debtC) + "（上期 " + AN.pct(sdP / debtP) + "），现金覆盖 " + AN.x(cover) + "（上期 " + AN.x(coverP) + "）。";
-      if (cover != null && coverP != null && cover < coverP - 0.1) p3 += "覆盖倍数下降，若短债继续快于现金增长，流动性缓冲会变薄。";
-      else if (cover != null && cover > 2) p3 += "覆盖倍数高于 2 倍，短期偿债压力不大。";
+      p3 += "一年内到期有息负债 " + AN.amt(sdC) + "（上期 " + AN.amt(sdP) + "），占总有息负债 " + AN.pct(sdC / debtC) + "（上期 " + AN.pct(sdP / debtP) + "），现金短债比 " + AN.x(cover) + "（上期 " + AN.x(coverP) + "）；";
+      if (cover != null && coverP != null && cover < coverP - 0.1) p3 += "覆盖倍数下降，若短期债务继续快于货币资金增长，流动性缓冲将收窄。";
+      else if (cover != null && cover > 2) p3 += "覆盖倍数高于 2 倍，短期偿债压力有限。";
     }
-    p3 += "现金规模本身不是问题，关键是有多少是真正可动用的现金等价物，以及短债滚续压力；这两点需要对照受限资金附注与借款到期结构。";
+    p3 += "账面货币资金并不等同于可随时动用的现金等价物，实际流动性还需结合受限资金附注与借款到期结构核对。";
     paragraphs.push(p3);
     const boundary = [
       "若下期一年内有息负债继续快于现金增长、覆盖倍数跌破 1.5 倍，流动性判断需要下调。",
@@ -3863,41 +3891,41 @@
     } else {
       headline = "收入 " + AN.g(gRev) + "，毛利率" + ((gmD || 0) >= 0 ? "升 " : "降 ") + Math.abs((gmD || 0) * 100).toFixed(2) + "pp"
         + (gOp != null ? "，营业利润 " + AN.g(gOp) : "")
-        + (expUp && gmUp ? "；费用率上升吃掉部分毛利" : "");
+        + (expUp && gmUp ? "；费用率上升抵消部分毛利" : "");
     }
     const lead = "营业收入 " + AN.amt(rev) + "（同比 " + AN.g(gRev) + "），营业成本 " + AN.amt(cost) + "（同比 " + AN.g(gCost) + "），毛利额 " + AN.amt(gpC) + "（同比 " + AN.g(gGp) + "），毛利率 " + AN.pct(gmC) + "（上期 " + AN.pct(gmP) + "，" + AN.ppw(gmD) + "）。"
       + (erC != null ? "销售+管理+研发" + (fe != null ? "+财务" : "") + "费用率合计 " + AN.pct(erC) + "（上期 " + AN.pct(erP) + "，" + AN.ppw(erD) + "）。" : "")
       + "营业利润 " + AN.amt(op) + "（同比 " + AN.g(gOp) + "），净利润 " + AN.amt(np) + "（同比 " + AN.g(gNp) + (gNpar != null ? "，归母净利润同比 " + AN.g(gNpar) : "") + "）；净利率 " + AN.pct(r2(np, rev)) + "（上期 " + AN.pct(r2(npp, revp)) + "）。"
       + (rc != null ? "收现比 " + AN.pct(rc) + "（上期 " + AN.pct(rcp) + "），净现比 " + AN.x(ratio) + "。" : "");
     const paragraphs = [];
-    let p1 = "先看毛利。收入同比 " + AN.g(gRev) + "、成本同比 " + AN.g(gCost) + "，"
+    let p1 = "毛利方面，营业收入同比 " + AN.g(gRev) + "、营业成本同比 " + AN.g(gCost) + "，"
       + (gmD != null ? (gmD > 0 ? "成本增速慢于收入，毛利率提升 " : "成本增速快于收入，毛利率下降 ") + Math.abs(gmD * 100).toFixed(2) + " 个百分点" : "毛利率无法计算")
       + "，毛利额同比 " + AN.g(gGp) + "。";
-    if (gmD != null && gmD > 0) p1 += "毛利率改善可能来自产品结构、价格或原材料成本，但仅凭利润表无法把贡献拆到量、价、结构上，需要分产品/分地区数据交叉验证。";
-    else if (gmD != null && gmD < 0) p1 += "毛利率下滑说明成本或产品结构在恶化，需要结合分产品毛利与原材料价格进一步核对。";
+    if (gmD != null && gmD > 0) p1 += "毛利率改善可能来自产品结构、价格或原材料成本，但仅凭利润表无法将贡献拆分至量、价、结构，需结合分产品、分地区数据交叉验证。";
+    else if (gmD != null && gmD < 0) p1 += "毛利率下滑反映成本端或产品结构承压，需结合分产品毛利与原材料价格进一步核对。";
     paragraphs.push(p1);
     if (erC != null) {
-      let p2 = "再看费用与经营杠杆。销售费用同比 " + AN.g(cg(sell, sellP))
+      let p2 = "从期间费用与经营杠杆看，销售费用同比 " + AN.g(cg(sell, sellP))
         + (adm != null ? "、管理费用同比 " + AN.g(cg(adm, admP)) : "")
         + (rd != null ? "、研发费用同比 " + AN.g(cg(rd, rdP)) : "")
-        + "；费用率合计由 " + AN.pct(erP) + " 变为 " + AN.pct(erC) + "（" + AN.ppw(erD) + "）。";
+        + "；期间费用率合计由 " + AN.pct(erP) + " 变为 " + AN.pct(erC) + "（" + AN.ppw(erD) + "）。";
       if (expUp) {
         p2 += gmUp
-          ? "费用增速整体快于收入，毛利改善的一部分被费用吃掉，营业利润增速（" + AN.g(gOp) + "）低于毛利增速（" + AN.g(gGp) + "）就来自这里。"
-          : "费用率上升叠加毛利率下滑，营业利润增速（" + AN.g(gOp) + "）因此低于收入增速（" + AN.g(gRev) + "）。";
+          ? "期间费用增速整体快于收入，毛利改善部分被费用率上升抵消，营业利润增速（" + AN.g(gOp) + "）低于毛利额增速（" + AN.g(gGp) + "）即源于此。"
+          : "费用率上升叠加毛利率下滑，营业利润增速（" + AN.g(gOp) + "）因此低于营业收入增速（" + AN.g(gRev) + "）。";
       } else {
         p2 += (gOp != null && gRev != null && gOp > gRev)
-          ? "费用增速没有明显快于收入，经营杠杆对利润偏有利，营业利润增速（" + AN.g(gOp) + "）快于收入增速（" + AN.g(gRev) + "）。"
-          : "费用端没有额外拖累，营业利润增速（" + AN.g(gOp) + "）与收入增速（" + AN.g(gRev) + "）的差异主要来自毛利变化。";
+          ? "费用增速未明显快于收入，经营杠杆对利润偏有利，营业利润增速（" + AN.g(gOp) + "）快于营业收入增速（" + AN.g(gRev) + "）。"
+          : "费用端未形成额外拖累，营业利润增速（" + AN.g(gOp) + "）与营业收入增速（" + AN.g(gRev) + "）的差异主要来自毛利变化。";
       }
       paragraphs.push(p2);
     }
-    let p3 = "最后看利润的现金含量。销售收现比 " + AN.pct(rc) + "（上期 " + AN.pct(rcp) + "），净现比 " + AN.x(ratio) + "（上期 " + AN.x(ratioP) + "）";
+    let p3 = "从利润的现金含量看，销售收现比 " + AN.pct(rc) + "（上期 " + AN.pct(rcp) + "），净现比 " + AN.x(ratio) + "（上期 " + AN.x(ratioP) + "）";
     const arG = cg(g("bs", "ar"), g("bs", "ar", "prev"));
     if (arG != null) p3 += "，同期应收账款同比 " + AN.g(arG) + (arG > gRev + 0.01 ? "，快于收入" : "，不快于收入");
     p3 += "。";
-    if (ratio != null && ratio < 0.8) p3 += "净现比低于 0.8，利润的现金支撑偏弱，需要看应收与存货占用了多少。";
-    else if (ratio != null && ratio >= 1.1) p3 += "净现比高于 1，利润有现金支撑，但还要看增量是否来自应付增加等时间差（见现金流量表分析）。";
+    if (ratio != null && ratio < 0.8) p3 += "净现比低于 0.8，利润的现金支撑偏弱，需核查应收与存货的资金占用。";
+    else if (ratio != null && ratio >= 1.1) p3 += "净现比高于 1，利润具备现金支撑，但需核查增量是否来自经营性应付增加等时间性差异（见现金流量表分析）。";
     else p3 += "净现比接近 1，利润与现金流大体匹配。";
     paragraphs.push(p3);
     const boundary = [
@@ -3973,47 +4001,47 @@
       + (buy != null ? "购买商品支付现金 " + AN.amt(buy) + "（同比 " + AN.g(cg(buy, buyP)) + "，营业成本同比 " + AN.g(c.gCost) + "）。" : "")
       + (fcfree != null ? "减资本开支 " + AN.amt(capex) + " 后自由现金流 " + AN.amt(fcfree) + "（上期 " + AN.amt(fcfreeP) + "）" + (divp != null ? "，分红付息 " + AN.amt(divp) + "，自由现金流覆盖 " + AN.x(fcfree / divp) + "。" : "。") : "");
     const paragraphs = [];
-    paragraphs.push("先看利润到现金的转化。净现比 " + AN.x(ratio) + "（上期 " + AN.x(ratioP) + "）"
+    paragraphs.push("从利润向现金的转化看，净现比 " + AN.x(ratio) + "（上期 " + AN.x(ratioP) + "）"
       + (ratio != null && ratioP != null ? (ratio > ratioP ? "，较上期改善" : "，较上期下降") : "")
-      + "；销售收现同比 " + AN.g(cg(cs, csp)) + (c.gRev != null ? (cg(cs, csp) > c.gRev ? "，快于收入" : "，慢于收入") + "（收入 " + AN.g(c.gRev) + "）" : "")
-      + (buy != null && c.gCost != null ? "；购买商品付现同比 " + AN.g(cg(buy, buyP)) + "，与营业成本 " + AN.g(c.gCost) + " 相比" + (cg(buy, buyP) > c.gCost ? "付现增长更快，采购在占用更多现金" : "付现增长较慢，采购端在释放现金") : "")
+      + "；销售商品收现同比 " + AN.g(cg(cs, csp)) + (c.gRev != null ? (cg(cs, csp) > c.gRev ? "，快于收入" : "，慢于收入") + "（收入 " + AN.g(c.gRev) + "）" : "")
+      + (buy != null && c.gCost != null ? "；购买商品付现同比 " + AN.g(cg(buy, buyP)) + "，与营业成本 " + AN.g(c.gCost) + " 相比" + (cg(buy, buyP) > c.gCost ? "付现增长更快，采购端占用更多现金" : "付现增长较慢，采购端释放现金") : "")
       + "。");
     if (adjs.length) {
-      let p2 = "再拆经营现金流的构成（补充资料口径）。金额最大的调节项："
+      let p2 = "按现金流量表补充资料口径拆解，金额最大的调节项为："
         + adjsByAbs.slice(0, 4).map(function (x) { return x.label + (x.v >= 0 ? " +" : " −") + fmtYi(Math.abs(x.v)) + " 亿元"; }).join("、") + "。";
       if (apAdj != null && v && apAdj / Math.abs(v) > 0.3) {
-        p2 += "经营性应付增加贡献了经营现金流的 " + AN.pct(apAdj / Math.abs(v)) + "，是本期现金流改善的最大来源；"
+        p2 += "经营性应付项目增加贡献了经营活动现金流量净额的 " + AN.pct(apAdj / Math.abs(v)) + "，是本期现金流改善的主要来源；"
           + (arAdj != null && arAdj < 0 ? "同期经营性应收项目占用 " + AN.amt(arAdj) + "，" : "")
-          + "这部分改善来自付款时间差，不具备持续性。";
+          + "该部分改善来自付款时间差，可持续性较弱。";
       } else if (arAdj != null && arAdj < 0 && v && Math.abs(arAdj) / Math.abs(v) > 0.2) {
-        p2 += "经营性应收占用 " + AN.amt(arAdj) + "，说明利润转化为现金时被应收吃掉了一块；"
-          + (apAdj != null && apAdj > 0 ? "经营性应付增加 " + AN.amt(apAdj) + " 部分对冲了这部分占用。" : "没有看到应付端的大额对冲。");
+        p2 += "经营性应收项目占用现金 " + AN.amt(arAdj) + "，对利润向现金的转化形成拖累；"
+          + (apAdj != null && apAdj > 0 ? "经营性应付项目增加 " + AN.amt(apAdj) + " 部分对冲了该占用。" : "未见应付端的大额对冲。");
       } else if (depAll > 0 && v && depAll / Math.abs(v) > 0.15) {
-        p2 += "折旧摊销等非付现项目合计 " + AN.amt(depAll) + "，占经营现金流 " + AN.pct(depAll / Math.abs(v)) + "，这是正常的会计加回，不代表现金流入。";
+        p2 += "折旧摊销等非付现项目合计 " + AN.amt(depAll) + "，占经营活动现金流量净额 " + AN.pct(depAll / Math.abs(v)) + "，属于利润调节项的正常加回，不构成现金流入。";
       } else {
-        p2 += "调节项分布相对均衡，没有单一项目主导本期现金流。";
+        p2 += "调节项分布相对均衡，无单一项目主导本期现金流。";
       }
-      if (cfsRows.length < 10) p2 += "补充资料只解析出 " + cfsRows.length + " 项，经营性应收/应付与存货变动缺失，以上拆解不完整，需对照年报补充资料核对。";
+      if (cfsRows.length < 10) p2 += "补充资料仅解析出 " + cfsRows.length + " 项，经营性应收、应付与存货变动缺失，以上拆解不完整，需对照年报补充资料核对。";
       paragraphs.push(p2);
     } else {
-      paragraphs.push("补充资料未解析出调整项，无法拆解净利润与经营现金流的差额；需对照年报补充资料核对。");
+      paragraphs.push("补充资料未解析出调整项，无法拆解净利润与经营活动现金流量净额的差额；需对照年报补充资料核对。");
     }
     if (fcfree != null) {
-      let p3 = "最后看现金去向。资本开支 " + AN.amt(capex) + "（同比 " + AN.g(cg(capex, capexP)) + "），自由现金流 " + AN.amt(fcfree) + "（上期 " + AN.amt(fcfreeP) + "）";
+      let p3 = "从资本开支与现金分配看，资本开支 " + AN.amt(capex) + "（同比 " + AN.g(cg(capex, capexP)) + "），自由现金流 " + AN.amt(fcfree) + "（上期 " + AN.amt(fcfreeP) + "）";
       if (divp != null) p3 += "，分红/付息付现 " + AN.amt(divp) + "，自由现金流对分红付息的覆盖 " + AN.x(fcfree / divp) + (fcfree / divp < 1 ? "，不足 1 倍，分红部分依赖存量现金或融资。" : "，覆盖充足。");
       p3 += "现金及现金等价物净增加 " + AN.amt(cni) + "（上期 " + AN.amt(cniP) + "）";
       if (icf != null) p3 += "，其中投资活动净流出 " + AN.amt(icf) + "、筹资活动" + (finCf != null && finCf < 0 ? "净流出 " : "净流入 ") + AN.amt(finCf);
       p3 += "。";
       paragraphs.push(p3);
     }
-    let p4 = "怎么判断？";
-    if (ratio != null && ratio >= 1.1) p4 += "利润有现金支撑，净现比高于 1；";
+    let p4 = "综合来看，";
+    if (ratio != null && ratio >= 1.1) p4 += "利润具备现金支撑，净现比高于 1；";
     else if (ratio != null && ratio > 0) p4 += "利润的现金含量偏弱，净现比低于 1；";
-    else p4 += "经营现金流为负，利润没有转化为现金；";
-    if (apAdj != null && v && apAdj / Math.abs(v) > 0.3) p4 += "但本期改善主要靠应付增加（" + AN.pct(apAdj / Math.abs(v)) + "），把这块时间差剔除后，经营现金流对利润的覆盖会明显下降，不能把本期高净现比当成常态。";
-    else if (arAdj != null && arAdj < 0 && v && Math.abs(arAdj) / Math.abs(v) > 0.2) p4 += "主要拖累是应收占用（" + AN.amt(arAdj) + "），说明收入增长还没有完全变成现金，需跟踪回款。";
-    else if (depAll > 0 && v && depAll / Math.abs(v) > 0.15) p4 += "折旧摊销等非付现加回占比较高，属于正常的利润—现金差异，重点看营运资金变动方向。";
-    else p4 += "现金流与利润的方向一致，质量尚可。";
+    else p4 += "经营活动现金流为负，利润未转化为现金；";
+    if (apAdj != null && v && apAdj / Math.abs(v) > 0.3) p4 += "但本期改善主要依赖经营性应付项目增加（" + AN.pct(apAdj / Math.abs(v)) + "），剔除该时间性差异后，经营现金流对利润的覆盖将明显下降，不宜将本期高净现比视为常态。";
+    else if (arAdj != null && arAdj < 0 && v && Math.abs(arAdj) / Math.abs(v) > 0.2) p4 += "主要拖累为经营性应收项目占用（" + AN.amt(arAdj) + "），说明收入增长尚未完全转化为现金，需跟踪回款进度。";
+    else if (depAll > 0 && v && depAll / Math.abs(v) > 0.15) p4 += "折旧摊销等非付现加回占比较高，属于利润与经营现金流的正常差异，重点考察营运资金变动方向。";
+    else p4 += "经营现金流与利润方向一致，现金含量尚可。";
     paragraphs.push(p4);
     const boundary = [
       apAdj != null && v && apAdj / Math.abs(v) > 0.3 ? "若下期应付增速回落、经营现金流同步明显下滑，就验证了本期高现金流主要来自付款时间差。" : "若下期净现比跌破 1 且应收/存货占用继续上升，需要重新评估利润的现金质量。",
@@ -4069,29 +4097,29 @@
       + (ocf != null ? "经营现金流 " + AN.amt(ocf) + "，自由现金流（经营现金流−资本开支）" + AN.amt(fcfree) + "。" : "")
       + (capexSuspect ? "注意：资本开支明显低于折旧摊销，表内数据可能不完整或口径不同，以下判断以资产余额与收入匹配为主。" : verdict === "watch" ? "资本开支与固定资产增长快于收入，需关注新增产能的回报。" : "投入以维持或温和扩张为主，短期折旧压力可控。");
     const paragraphs = [];
-    let p1 = "先看投入强度。资本开支同比 " + AN.g(gCapex) + "，折旧摊销 " + AN.amt(depAll) + "，资本开支/折旧摊销 " + AN.x(capexDep) + "；"
-      + (capexSuspect ? "这一比例明显偏低，可能是购建资产现金支出未完整解析（例如部分子公司/项目未单列），也可能是公司处于轻资产或维护期，不能直接解读为扩张或收缩。"
-        : capexDep > 1.1 ? "资本开支高于折旧，公司在净扩张，后续折旧会逐步增加。"
-          : capexDep < 0.9 ? "资本开支低于折旧，主要是维持性投入，短期没有新增折旧压力。"
-            : "资本开支与折旧大体相当，以更新维护为主，尚未明显扩张。")
+    let p1 = "从资本开支强度看，资本开支同比 " + AN.g(gCapex) + "，折旧摊销 " + AN.amt(depAll) + "，资本开支/折旧摊销 " + AN.x(capexDep) + "；"
+      + (capexSuspect ? "该比例明显偏低，可能是购建长期资产现金支出未完整解析（例如部分子公司或项目未单列），也可能是公司处于轻资产或维护期，不能直接解读为扩张或收缩。"
+        : capexDep > 1.1 ? "资本开支高于折旧摊销，公司处于净扩张阶段，后续折旧将逐步上升。"
+          : capexDep < 0.9 ? "资本开支低于折旧摊销，以维持性投入为主，短期新增折旧压力有限。"
+            : "资本开支与折旧摊销大体相当，以更新维护为主，尚未明显扩张。")
       + (c.gRev != null ? "同期营业收入同比 " + AN.g(c.gRev) + "。" : "");
     paragraphs.push(p1);
     if (fa != null && cip != null) {
-      let p2 = "再看资产结构。固定资产同比 " + AN.g(gFa) + "，在建工程同比 " + AN.g(gCip) + "，在建工程相当于固定资产的 " + AN.pct(r2(cip, fa)) + "（上期 " + AN.pct(r2(cipP, faP)) + "）。";
+      let p2 = "从资产结构看，固定资产同比 " + AN.g(gFa) + "，在建工程同比 " + AN.g(gCip) + "，在建工程相当于固定资产的 " + AN.pct(r2(cip, fa)) + "（上期 " + AN.pct(r2(cipP, faP)) + "）。";
       if (gCip != null && gFa != null) {
-        if (gCip > gFa + 0.05) p2 += "在建工程增长快于固定资产，后续转固会带来新增折旧，利润端压力取决于项目投产后的收入贡献。";
-        else if (gCip < gFa - 0.05) p2 += "在建工程增速慢于固定资产，说明前期项目在转固，折旧已经体现在固定资产增长里。";
+        if (gCip > gFa + 0.05) p2 += "在建工程增长快于固定资产，后续转固将带来新增折旧，利润端压力取决于项目投产后的收入贡献。";
+        else if (gCip < gFa - 0.05) p2 += "在建工程增速慢于固定资产，前期项目正在转固，折旧已体现在固定资产增长中。";
         else p2 += "在建与转固节奏大体匹配。";
       }
       paragraphs.push(p2);
     }
-    let p3 = "怎么判断？";
+    let p3 = "从投入产出匹配看，";
     if (faTurn != null) p3 += "固定资产周转率（营业收入/两期平均固定资产）" + AN.x(faTurn) + "；";
-    if (c.gRev != null && gFa != null) p3 += "收入增速（" + AN.g(c.gRev) + "）" + (c.gRev >= gFa ? "快于" : "慢于") + "固定资产增速（" + AN.g(gFa) + "），" + (c.gRev >= gFa ? "资产扩张有收入承接，效率没有恶化。" : "资产扩张快于收入，周转率有下行压力，需要看新增产能何时贡献收入。");
+    if (c.gRev != null && gFa != null) p3 += "收入增速（" + AN.g(c.gRev) + "）" + (c.gRev >= gFa ? "快于" : "慢于") + "固定资产增速（" + AN.g(gFa) + "），" + (c.gRev >= gFa ? "资产扩张有收入承接，效率未恶化。" : "资产扩张快于收入，周转率面临下行压力，需观察新增产能的收入贡献。");
     if (fcfree != null && ocf) {
       p3 += capexSuspect
-        ? "由于资本开支数据可能不完整，按「经营现金流−资本开支」算出的自由现金流仅作参考，不宜据此判断可分配现金。"
-        : "自由现金流 " + AN.amt(fcfree) + "，占经营现金流 " + AN.pct(fcfree / ocf) + (fcfree < 0 ? "，资本开支超过经营现金流，需要外部融资或动用存量现金。" : "，经营现金流足以覆盖资本开支。");
+        ? "鉴于资本开支数据可能不完整，按「经营活动现金流量净额 − 资本开支」计算的自由现金流仅供参考，不宜据此判断可分配现金。"
+        : "自由现金流 " + AN.amt(fcfree) + "，占经营活动现金流量净额 " + AN.pct(fcfree / ocf) + (fcfree < 0 ? "，资本开支超过经营现金流，需要外部融资或动用存量现金。" : "，经营现金流足以覆盖资本开支。");
     }
     paragraphs.push(p3);
     const boundary = [
@@ -4157,20 +4185,20 @@
       + (debtRatio != null ? "资产负债率 " + AN.pct(debtRatio) + "（上期 " + AN.pct(debtRatioP) + "）。" : "")
       + (verdict === "watch" ? "短债覆盖下降或偏紧，需要关注滚续与再融资压力。" : "短债覆盖处于合理水平。");
     const paragraphs = [];
-    let p1 = "先看债务结构。短期借款同比 " + AN.g(cg(st, stP)) + "，一年内到期非流动负债同比 " + AN.g(cg(cur1, cur1P)) + "，长期借款同比 " + AN.g(cg(lt, ltP)) + "；"
-      + "一年内有息负债由 " + AN.amt(shortP) + " 变为 " + AN.amt(shortC) + "（" + AN.g(cg(shortC, shortP)) + "），占总有息负债 " + AN.pct(shortC / totalC) + "（上期 " + AN.pct(shortP / totalP) + "）。";
-    if (shortC / totalC > shortP / totalP + 0.05) p1 += "债务在往一年内挪，滚续压力上升；但若货币资金同步增加，短期流动性未必紧张。";
-    else if (shortC / totalC < shortP / totalP - 0.05) p1 += "债务在长期化，短期偿付压力减轻，但长期利息成本可能更高。";
+    let p1 = "从债务结构看，短期借款同比 " + AN.g(cg(st, stP)) + "，一年内到期非流动负债同比 " + AN.g(cg(cur1, cur1P)) + "，长期借款同比 " + AN.g(cg(lt, ltP)) + "；"
+      + "一年内到期有息负债由 " + AN.amt(shortP) + " 变为 " + AN.amt(shortC) + "（" + AN.g(cg(shortC, shortP)) + "），占总有息负债 " + AN.pct(shortC / totalC) + "（上期 " + AN.pct(shortP / totalP) + "）。";
+    if (shortC / totalC > shortP / totalP + 0.05) p1 += "债务期限结构短期化，滚续压力上升；但若货币资金同步增加，短期流动性未必紧张。";
+    else if (shortC / totalC < shortP / totalP - 0.05) p1 += "债务期限结构长期化，短期偿付压力减轻，但长期利息成本可能上升。";
     else p1 += "长短期结构基本稳定。";
     paragraphs.push(p1);
-    let p2 = "再看现金覆盖与成本。";
-    if (cover != null) p2 += "货币资金 " + AN.amt(cash) + " 覆盖一年内到期有息负债 " + AN.x(cover) + "（上期 " + AN.x(coverP) + "），" + (cover >= 1.5 ? "覆盖较充足。" : cover >= 1 ? "覆盖刚过 1 倍，安全边际不算厚。" : "覆盖不足 1 倍，短期偿付存在缺口。");
+    let p2 = "从现金覆盖与融资成本看，";
+    if (cover != null) p2 += "货币资金 " + AN.amt(cash) + " 覆盖一年内到期有息负债 " + AN.x(cover) + "（上期 " + AN.x(coverP) + "），" + (cover >= 1.5 ? "覆盖较充足。" : cover >= 1 ? "覆盖刚过 1 倍，安全边际偏薄。" : "覆盖不足 1 倍，短期偿付存在缺口。");
     if (ie != null) p2 += "利息支出 " + AN.amt(ie) + (fe != null ? "，财务费用 " + AN.amt(fe) + "（同比 " + AN.g(cg(fe, feP)) + "）" : "") + "。";
     if (ocf != null) p2 += "经营现金流 " + AN.amt(ocf) + "，相当于一年内到期有息负债的 " + AN.x(ocf / shortC) + "。";
     paragraphs.push(p2);
-    let p3 = "怎么判断？";
-    if (verdict === "watch") p3 += "覆盖倍数下降或短债占比上升，需要看借款到期分布与再融资安排；如果经营现金流能覆盖短债，风险更多是利息成本而非偿付危机。";
-    else p3 += "债务规模与结构没有明显恶化，现金对短债的覆盖仍在 1 倍以上；继续观察短债占比与现金覆盖的边际变化。";
+    let p3 = "综合来看，";
+    if (verdict === "watch") p3 += "覆盖倍数下降或短期债务占比上升，需核查借款到期分布与再融资安排；若经营现金流能覆盖短期债务，风险更多体现为利息成本而非偿付危机。";
+    else p3 += "债务规模与结构未明显恶化，货币资金对短期债务的覆盖仍在 1 倍以上；继续观察短期债务占比与现金覆盖的边际变化。";
     paragraphs.push(p3);
     const boundary = [
       cover != null && cover < 1.5 ? "若现金覆盖跌破 1 倍，或短期借款/一年内到期负债继续上升，需要下调偿债判断。" : "若一年内到期占比继续上升、现金覆盖明显下降，需要重新评估债务结构。",
@@ -4204,26 +4232,26 @@
     if (gv != null && gRev != null && gv > gRev * 1.5 && gv > 0.1) verdict = "good";
     else if (gv != null && gRev != null && gv < gRev - 0.05) verdict = "watch";
     let headline;
-    if (verdict === "good") headline = "合同负债 " + AN.g(gv) + "，快于收入 " + AN.g(gRev) + "，预收蓄水池在增厚，但要排除渠道压货";
-    else if (verdict === "watch") headline = "合同负债 " + AN.g(gv) + (gv < 0 ? "，前期预收在结转收入，未来可结转的预收变少" : "，慢于收入 " + AN.g(gRev) + "，预收蓄水池在变薄");
-    else headline = "合同负债 " + AN.g(gv) + "，与收入增速接近，预收蓄水池基本稳定";
+    if (verdict === "good") headline = "合同负债 " + AN.g(gv) + "，快于收入 " + AN.g(gRev) + "，预收储备增厚，但需排除渠道压货";
+    else if (verdict === "watch") headline = "合同负债 " + AN.g(gv) + (gv < 0 ? "，前期预收结转收入，未来可结转规模下降" : "，慢于收入 " + AN.g(gRev) + "，预收储备减少");
+    else headline = "合同负债 " + AN.g(gv) + "，与收入增速接近，预收储备基本稳定";
     const lead = "合同负债期末 " + AN.amt(v) + "，同比 " + AN.g(gv) + "（" + AN.delta(v - p) + "），相当于 " + AN.days(dayC) + " 的营业收入（上期 " + AN.days(dayP) + "）；同期营业收入同比 " + AN.g(gRev) + "。"
       + (ca != null ? "合同资产 " + AN.amt(ca) + "（同比 " + AN.g(gCa) + "），合同资产/合同负债 " + AN.pct(r2(ca, v)) + "（上期 " + AN.pct(r2(caP, p)) + "）。" : "")
-      + (verdict === "good" ? "预收增速快于收入，短期收入有蓄水池支撑；但渠道压货与返利政策也会造成同样的数字，需结合合同负债账龄判断。"
-        : verdict === "watch" ? (gv < 0 ? "预收在下降，说明前期预收正在结转收入，往后可结转的预收变少。" : "预收增长慢于收入，说明前期预收正在结转，蓄水池在变薄。")
-          : "预收与收入增速大体匹配，没有明显异常。");
+      + (verdict === "good" ? "预收增速快于收入，短期收入有预收储备支撑；但渠道压货与返利政策也会造成同样的数字，需结合合同负债账龄判断。"
+        : verdict === "watch" ? (gv < 0 ? "预收下降，说明前期预收正在结转收入，未来可结转规模减少。" : "预收增长慢于收入，前期预收正在结转，预收储备减少。")
+          : "预收与收入增速大体匹配，无明显异常。");
     const paragraphs = [];
-    paragraphs.push("先看预收与收入的关系。合同负债同比 " + AN.g(gv) + "，收入同比 " + AN.g(gRev) + "，合同负债相当于 " + AN.days(dayC) + " 收入（上期 " + AN.days(dayP) + "）；"
-      + (gv > gRev ? "预收增长快于收入，说明公司在手订单或预收款在增加，但也可能是渠道压货或返利政策变化。"
-        : gv < gRev ? (gv < 0 ? "预收下降、收入增长，前期预收在结转，未来收入的预收支撑在减弱。" : "预收增长慢于收入，前期预收在结转，未来收入的预收支撑在减弱。")
-          : "预收与收入同速，蓄水池稳定。"));
-    if (ca != null) paragraphs.push("再看合同资产。合同资产同比 " + AN.g(gCa) + "，合同资产/合同负债由 " + AN.pct(r2(caP, p)) + " 变为 " + AN.pct(r2(ca, v)) + "，"
+    paragraphs.push("从合同负债与营业收入的匹配看，合同负债同比 " + AN.g(gv) + "，收入同比 " + AN.g(gRev) + "，合同负债相当于 " + AN.days(dayC) + " 收入（上期 " + AN.days(dayP) + "）；"
+      + (gv > gRev ? "预收增长快于收入，说明在手订单或预收款增加，但也可能来自渠道压货或返利政策变化。"
+        : gv < gRev ? (gv < 0 ? "预收下降、收入增长，前期预收正在结转，未来收入的预收支撑减弱。" : "预收增长慢于收入，前期预收正在结转，未来收入的预收支撑减弱。")
+          : "预收与收入同速，合同负债规模稳定。"));
+    if (ca != null) paragraphs.push("从合同资产看，合同资产同比 " + AN.g(gCa) + "，合同资产/合同负债由 " + AN.pct(r2(caP, p)) + " 变为 " + AN.pct(r2(ca, v)) + "，"
       + (r2(ca, v) != null && r2(caP, p) != null && r2(ca, v) < r2(caP, p)
-        ? (gv != null && gv < 0 ? "合同资产降幅更大，预收下降主要来自前期预收结转，而不是结算拖延。" : "说明预收增长不是靠少结算，是真的多收了钱。")
-        : "说明已完工未结算的部分也在同步增加，结算节奏没有明显加快。"));
-    paragraphs.push("怎么判断？" + (verdict === "good" ? "合同负债是短期收入的蓄水池，但需要结合账龄与上年预收结转情况确认可持续性。"
-      : verdict === "watch" ? (gv < 0 ? "预收下降本身不是坏事，但意味着后续收入少了「已收钱待交付」的缓冲。" : "预收增速慢于收入，蓄水池在变薄；需要看合同负债账龄与结转节奏，确认是阶段性结算还是需求走弱。")
-        : "预收没有明显异常，继续看它与收入增速的相对变化。"));
+        ? (gv != null && gv < 0 ? "合同资产降幅更大，预收下降主要来自前期预收结转，而非结算拖延。" : "说明预收增长并非来自结算减少，而是实际收款增加。")
+        : "说明已完工未结算部分同步增加，结算节奏未明显加快。"));
+    paragraphs.push("综合来看，" + (verdict === "good" ? "合同负债为短期收入提供预收储备，但需结合账龄与上年预收结转情况确认可持续性。"
+      : verdict === "watch" ? (gv < 0 ? "预收下降本身不构成风险信号，但意味着后续收入中「已收款待交付」的缓冲减少。" : "预收增速慢于收入，预收储备减少；需核对合同负债账龄与结转节奏，确认是阶段性结算还是需求走弱。")
+        : "预收无明显异常，继续观察其与收入增速的相对变化。"));
     const boundary = [
       verdict === "good" ? "若下期合同负债增速回落到收入以下，说明本期预收增加可能只是阶段性收款或渠道压货。"
         : verdict === "watch" ? "若下期合同负债增速回升到收入以上，说明本期下降只是阶段性结转；若继续下滑，后续收入的预收支撑会进一步减弱。"
@@ -4250,7 +4278,7 @@
     const metrics = [];
     metrics.push(anRow("商誉余额", v, p, "amt", "同比 " + AN.g(gv)));
     if (eq != null) metrics.push(anRow("占归母权益", r2(v, eq), r2(p, eqP), "pct", ""));
-    if (np != null) metrics.push(anRow("相当于归母净利润", r2(v, np), r2(p, npP), "x", "减值一次可吃掉多年利润"));
+    if (np != null) metrics.push(anRow("相当于归母净利润", r2(v, np), r2(p, npP), "x", "一次减值可抵减多年利润"));
     if (ai != null) metrics.push(anRow("资产减值损失（合计）", ai, aiP, "amt", "含存货/固定资产/商誉等"));
     let verdict = "stable";
     if (gv != null && gv < -0.01) verdict = "watch";
@@ -4264,11 +4292,11 @@
       + (ai != null ? "利润表资产减值损失合计 " + AN.amt(ai) + "（同比 " + AN.g(cg(ai, aiP)) + "），需对照附注确认其中是否涉及商誉。" : "")
       + "商誉不产生现金，只有减值会进利润，因此对现金流没有直接影响，但会通过权益与利润表冲击账面价值。";
     const paragraphs = [];
-    paragraphs.push("先看规模与变化。商誉同比 " + AN.g(gv) + "，" + (Math.abs(gv || 0) < 0.005 ? "本期账面价值没有变化，说明没有新增并购，也没有对商誉计提减值（或减值已在此前年度提足）。" : gv < 0 ? "账面价值下降，通常来自减值或处置子公司。" : "账面价值上升，通常来自新增并购或汇率折算。")
+    paragraphs.push("从规模与变动看，商誉同比 " + AN.g(gv) + "，" + (Math.abs(gv || 0) < 0.005 ? "本期账面价值未变化，说明无新增并购，也未对商誉计提减值（或减值已在此前年度提足）。" : gv < 0 ? "账面价值下降，通常来自减值或处置子公司。" : "账面价值上升，通常来自新增并购或汇率折算。")
       + "占归母权益 " + AN.pct(r2(v, eq)) + "，相当于 " + AN.x(r2(v, np)) + " 年归母净利润。");
-    paragraphs.push("再看减值信号。资产减值损失合计 " + AN.amt(ai) + "（上期 " + AN.amt(aiP) + "），" + (ai != null && aiP != null && ai > aiP * 1.2 ? "同比增加，可能包含商誉或长期资产减值，需查附注拆分。" : "没有明显放大；但商誉减值测试依赖增长率、折现率等假设，表内数字无法判断假设是否变严。")
-      + "如果被并购资产组收入或利润不达预期，商誉减值会一次性冲击利润。");
-    paragraphs.push("怎么判断？" + (gv != null && gv < -0.01
+    paragraphs.push("从减值迹象看，资产减值损失合计 " + AN.amt(ai) + "（上期 " + AN.amt(aiP) + "），" + (ai != null && aiP != null && ai > aiP * 1.2 ? "同比增加，可能包含商誉或长期资产减值，需查阅附注拆分。" : "未明显放大；但商誉减值测试依赖增长率、折现率等假设，表内数字无法判断假设是否趋严。")
+      + "若被并购资产组收入或利润不达预期，商誉减值将一次性冲击利润。");
+    paragraphs.push("综合来看，" + (gv != null && gv < -0.01
       ? "商誉下降说明本期已发生减值或处置；虽然占权益 " + AN.pct(r2(v, eq)) + "，仍要核对减值金额是否已计入本期损益，以及剩余商誉对应资产组是否还有减值压力。"
       : v / eq > 0.2
         ? "商誉占权益 " + AN.pct(r2(v, eq)) + "，不算低；本期没有减值不等于没有风险，被并购资产组的业绩承诺与现金流是核心变量。"
@@ -4314,19 +4342,19 @@
     else if (verdict === "good") headline = name + "同比 " + AN.g(gv) + "，慢于收入 " + AN.g(c.gRev) + "，费用率降 " + Math.abs(erD * 100).toFixed(2) + "pp，规模效应在体现";
     else headline = name + "同比 " + AN.g(gv) + "，与收入增速接近，费用率基本稳定";
     const lead = name + "本期 " + AN.amt(v) + "，同比 " + AN.g(gv) + "（" + AN.delta(v - p) + "），占营业收入 " + AN.pct(erC) + "（上期 " + AN.pct(erP) + "，" + AN.ppw(erD) + "）；同期营业收入同比 " + AN.g(c.gRev) + "。"
-      + (gmD != null ? "毛利率 " + AN.pct(gmC) + "（上期 " + AN.pct(gmP) + "，" + AN.ppw(gmD) + "），" + (gmD > 0 && erD != null && erD > 0 ? "毛利改善的一部分被费用率上升抵消。" : gmD > 0 ? "毛利改善没有被费用明显吃掉。" : "毛利承压，费用端需要更节制。") : "")
+      + (gmD != null ? "毛利率 " + AN.pct(gmC) + "（上期 " + AN.pct(gmP) + "，" + AN.ppw(gmD) + "），" + (gmD > 0 && erD != null && erD > 0 ? "毛利改善的一部分被费用率上升抵消。" : gmD > 0 ? "毛利改善未被费用率上升明显抵消。" : "毛利承压，费用端需保持克制。") : "")
       + "营业利润同比 " + AN.g(gOp) + "。";
     const paragraphs = [];
-    paragraphs.push("先看费用率。费用同比 " + AN.g(gv) + "，收入同比 " + AN.g(c.gRev) + "，" + (gv > c.gRev ? "费用增长快于收入，费用率" + AN.ppw(erD) + "，规模效应没有体现。" : "费用增长慢于收入，费用率" + AN.ppw(erD) + "，经营杠杆偏有利。")
+    paragraphs.push("从费用率看，费用同比 " + AN.g(gv) + "，收入同比 " + AN.g(c.gRev) + "，" + (gv > c.gRev ? "费用增速快于收入，费用率" + AN.ppw(erD) + "，规模效应未体现。" : "费用增速慢于收入，费用率" + AN.ppw(erD) + "，经营杠杆偏有利。")
       + (gmD != null ? "同期毛利率" + AN.ppw(gmD) + "，"
         + (erD != null && erD > 0
-          ? (gmD - erD > 0 ? "毛利改善大于费用率上升，营业利润仍有改善空间。" : "毛利改善被费用吃掉，营业利润增速受限。")
-          : "费用率没有上升，毛利率变化更直接地传导到营业利润。") : ""));
-    paragraphs.push("再看结构含义。" + (c.key === "selling" ? "销售费用通常对应渠道、广告与销售人员投入，若费用率持续上升而收入没有加速，说明获客成本在上升或竞争加剧。"
+          ? (gmD - erD > 0 ? "毛利改善大于费用率上升，营业利润仍有改善空间。" : "毛利改善被费用率上升抵消，营业利润增速受限。")
+          : "费用率未上升，毛利率变化更直接地传导至营业利润。") : ""));
+    paragraphs.push("从费用结构看，" + (c.key === "selling" ? "销售费用通常对应渠道、广告与销售人员投入，若费用率持续上升而收入未加速，说明获客成本上升或竞争加剧。"
       : c.key === "admin" ? "管理费用更多是组织与后台成本，费用率上升通常反映组织扩张或一次性费用；若收入同步增长，规模效应应逐步摊薄。"
-        : "研发费用是主动投入，费用率上升短期压利润，但影响未来产品与竞争力；关键看研发投入是否转化为收入与毛利。")
-      + "仅凭利润表看不出费用明细，增量来自人工、广告还是其他项目，需要对照附注的费用明细表。");
-    paragraphs.push("怎么判断？" + (verdict === "watch" ? "费用率上升对利润形成边际压力；如果下期收入加速、费用率回落，则更像阶段性投入，否则需要关注盈利质量。" : verdict === "good" ? "费用控制好于收入增长，费用率下降对利润是正向贡献。" : "费用与收入同向，暂不需要特别解读。"));
+        : "研发费用属于主动投入，费用率上升短期压制利润，但影响未来产品与竞争力；关键看研发投入能否转化为收入与毛利。")
+      + "仅凭利润表无法看清费用明细，增量来自人工、广告还是其他项目，需对照附注的费用明细表。");
+    paragraphs.push("综合来看，" + (verdict === "watch" ? "费用率上升对利润形成边际压力；若下期收入加速、费用率回落，则更接近阶段性投入，否则需关注盈利质量。" : verdict === "good" ? "费用控制好于收入增长，费用率下降对利润形成正向贡献。" : "费用与收入同向变动，暂无需特别解读。"));
     const boundary = [
       verdict === "watch" ? "若下期费用率继续上升且收入没有加速，营业利润增速会继续承压。" : "若下期费用增速反超收入、费用率明显上升，需要重新评估投入效率。",
       "信息缺口：费用明细（人工、广告、折旧摊销等）未在本次提取的附注表中。"
@@ -4383,12 +4411,12 @@
       metrics.push(anRow("投资活动现金流净额", v, p, "amt", "负数为净流出"));
       if (invPay != null) metrics.push(anRow("其中：投资支付的现金", invPay, invPayP, "amt", "占流出 " + AN.pct(r2(invPay, invOut))));
       if (cover != null) metrics.push(anRow("投资净流出 / 经营现金流", cover, null, "pct", "覆盖能力"));
-      paragraphs.push("先拆投资现金流的两端。流入同比 " + AN.g(gIn) + "、流出同比 " + AN.g(gOut) + "，" + (gIn != null && gOut != null ? (gOut > gIn ? "流出增速快于流入，" : "流入增速快于流出，") : "") + (change || "") + "。"
-        + (invPay != null ? "流出里最大的一块是「投资支付的现金」" + AN.amt(invPay) + "，占 " + AN.pct(r2(invPay, invOut)) + "，通常是理财、定期存款或股权类配置，不等于产能扩张；判断真实投入要看购建长期资产支付的现金。" : ""));
-      paragraphs.push("再看与经营现金流的关系。经营现金流净额 " + AN.amt(ocf) + "，"
-        + (v < 0 ? "投资净流出相当于其 " + AN.pct(cover) + "，" + (ocf >= Math.abs(v) ? "经营现金足以覆盖，投资没有迫使公司新增融资。" : "经营现金不足以覆盖，缺口需要存量现金或筹资补足。") : "投资端本身是净流入，不消耗经营现金。")
-        + (invPay != null && invOut ? "另外，投资流出中有 " + AN.pct(r2(invPay, invOut)) + " 是「投资支付的现金」，所以净额的波动很可能来自资金配置而非产能变化。" : ""));
-      paragraphs.push("怎么判断？" + (verdict === "watch" ? "投资净流出超过经营现金流，若流出继续扩大，要看缺口是靠存量现金还是新增借款补足；同时要区分理财配置与真实的产能/并购投入。" : verdict === "good" ? "投资净流出收窄，对现金的占用在下降；但也要确认不是靠减少必要的产能投入换来的。" : "投资净流出仍在经营现金可覆盖范围内，单期变化更多是理财配置与项目节奏，继续跟踪「投资支付的现金」与资本开支的构成。"));
+      paragraphs.push("从投资活动现金流入与流出看，流入同比 " + AN.g(gIn) + "、流出同比 " + AN.g(gOut) + "，" + (gIn != null && gOut != null ? (gOut > gIn ? "流出增速快于流入，" : "流入增速快于流出，") : "") + (change || "") + "。"
+        + (invPay != null ? "流出中占比最大的是「投资支付的现金」" + AN.amt(invPay) + "，占 " + AN.pct(r2(invPay, invOut)) + "，通常对应理财、定期存款或股权类配置，不等同于产能扩张；真实资本投入应看购建长期资产支付的现金。" : ""));
+      paragraphs.push("从投资活动与经营活动的现金流匹配看，经营活动现金流量净额 " + AN.amt(ocf) + "，"
+        + (v < 0 ? "投资活动现金净流出相当于其 " + AN.pct(cover) + "，" + (ocf >= Math.abs(v) ? "经营活动现金流量净额足以覆盖，投资未迫使公司新增融资。" : "经营活动现金流量净额不足以覆盖，缺口需由存量现金或筹资补足。") : "投资活动本身为净流入，不消耗经营现金。")
+        + (invPay != null && invOut ? "另外，投资流出中有 " + AN.pct(r2(invPay, invOut)) + " 为「投资支付的现金」，因此净额波动很可能来自资金配置而非产能变化。" : ""));
+      paragraphs.push("综合来看，" + (verdict === "watch" ? "投资净流出超过经营活动现金流量净额，若流出继续扩大，需核查缺口是靠存量现金还是新增借款补足；同时区分理财配置与真实的产能、并购投入。" : verdict === "good" ? "投资净流出收窄，对现金的占用下降；但需确认并非通过压缩必要产能投入实现。" : "投资净流出仍在经营活动现金流量净额可覆盖范围内，单期变化更多反映理财配置与项目节奏，需持续跟踪「投资支付的现金」与资本开支的构成。"));
       boundary = [
         "若下期投资净流出继续扩大并超过经营现金流，需要看缺口是靠存量现金还是新增借款补足。",
         "若「投资支付的现金」占比高，投资净额的波动更多是理财/存款配置，不能直接当产能扩张或收缩。",
@@ -4425,16 +4453,16 @@
       metrics.push(anRow("其中：分红/付息付现", divp, divpP, "amt", "同比 " + AN.g(gD)));
       metrics.push(anRow("筹资活动现金流净额", v, p, "amt", "负数为净流出"));
       if (coverDiv != null) metrics.push(anRow("经营现金流 / 分红付息", coverDiv, null, "x", coverDiv >= 1 ? "覆盖充足" : "覆盖不足 1 倍"));
-      paragraphs.push("先看筹资的流入与流出。取得借款 " + AN.amt(borrow) + "（同比 " + AN.g(gB) + "），筹资流入小计 " + AN.amt(finIn) + "（同比 " + AN.g(gIn) + "）；流出小计 " + AN.amt(finOut) + "（同比 " + AN.g(gOut) + "），其中分红/付息付现 " + AN.amt(divp) + "（同比 " + AN.g(gD) + "）。净额" + dir(v) + " " + AN.amt(v) + "。");
-      paragraphs.push("再看钱从哪里来、到哪里去。"
+      paragraphs.push("从筹资活动现金流入与流出看，取得借款 " + AN.amt(borrow) + "（同比 " + AN.g(gB) + "），筹资活动现金流入小计 " + AN.amt(finIn) + "（同比 " + AN.g(gIn) + "）；流出小计 " + AN.amt(finOut) + "（同比 " + AN.g(gOut) + "），其中分红/付息付现 " + AN.amt(divp) + "（同比 " + AN.g(gD) + "）。净额" + dir(v) + " " + AN.amt(v) + "。");
+      paragraphs.push("从筹资净额的构成看，"
         + (v < 0
-          ? "筹资净流出对应的是分红付息与偿债：" + (divShare != null ? "分红付息占筹资流出的 " + AN.pct(divShare) + "，" : "")
-            + (coverDiv != null ? "经营现金流对分红付息的覆盖 " + AN.x(coverDiv) + "，" : "")
+          ? "筹资净流出主要对应分红付息与债务偿付：" + (divShare != null ? "分红付息占筹资流出的 " + AN.pct(divShare) + "，" : "")
+            + (coverDiv != null ? "经营活动现金流量净额对分红付息的覆盖 " + AN.x(coverDiv) + "，" : "")
             + (divShare != null && divShare >= 0.4
-              ? (coverDiv != null && coverDiv >= 1 ? "分红付息是净流出的主要构成，且主要由经营现金支撑，属于主动回报股东。" : "分红付息是净流出的主要构成，但经营现金流覆盖不足，会消耗存量现金。")
-              : (gB != null && gB < -0.05 ? "取得借款同比 " + AN.g(gB) + "，流出更多对应偿还借款与付息，偏向降杠杆而非分红压力。" : "流出更多对应偿债与付息安排，需要结合借款余额看是主动降杠杆还是被动滚续。"))
-          : "筹资净流入说明本期在补充外部资金：" + (gB != null ? "取得借款同比 " + AN.g(gB) + "，" : "") + (ocf != null ? "经营现金流净额 " + AN.amt(ocf) + "，" + (ocf > 0 ? "经营端本身能造血，筹资流入更可能是为投资或分红做资金安排。" : "经营现金流为负，筹资流入可能在弥补经营缺口。") : "需要结合经营现金流看是主动扩张还是弥补缺口。")));
-      paragraphs.push("怎么判断？" + (verdict === "watch" ? "筹资端转为净流入或经营现金流覆盖不了分红付息，说明现金对融资的依赖上升，需要结合货币资金与短债覆盖看滚续压力。" : v < 0 ? "筹资净流出本身不是坏事，关键是经营现金流能否覆盖分红付息与短债；本期覆盖" + (coverDiv != null ? "为 " + AN.x(coverDiv) : "数据有限") + "，继续看借款余额与分红政策是否可持续。" : "筹资净流入需要确认用途：用于投资扩张且项目回报可期，还是弥补经营现金流缺口；后者会削弱现金质量。"));
+              ? (coverDiv != null && coverDiv >= 1 ? "分红付息是净流出的主要构成，且主要由经营活动现金流量净额支撑，属于主动回报股东。" : "分红付息是净流出的主要构成，但经营现金流覆盖不足，将消耗存量现金。")
+              : (gB != null && gB < -0.05 ? "取得借款同比 " + AN.g(gB) + "，流出更多对应偿还借款与付息，偏向主动降杠杆而非分红压力。" : "流出更多对应债务偿付与付息安排，需结合借款余额判断是主动降杠杆还是被动滚续。"))
+          : "筹资净流入说明本期在补充外部资金：" + (gB != null ? "取得借款同比 " + AN.g(gB) + "，" : "") + (ocf != null ? "经营活动现金流量净额 " + AN.amt(ocf) + "，" + (ocf > 0 ? "经营活动现金流为正，具备内生现金创造能力，筹资流入更可能用于投资或分红安排。" : "经营活动现金流为负，筹资流入可能用于弥补经营资金缺口。") : "需结合经营现金流判断是主动扩张还是弥补缺口。")));
+      paragraphs.push("综合来看，" + (verdict === "watch" ? "筹资端转为净流入或经营现金流无法覆盖分红付息，说明现金对融资的依赖上升，需结合货币资金与短期债务覆盖评估滚续压力。" : v < 0 ? "筹资净流出本身不构成风险信号，关键在于经营现金流能否覆盖分红付息与短期债务；本期覆盖" + (coverDiv != null ? "为 " + AN.x(coverDiv) : "数据有限") + "，需持续跟踪借款余额与分红政策的可持续性。" : "筹资净流入需确认用途：用于投资扩张且项目回报可期，还是弥补经营现金流缺口；后者将削弱现金质量。"));
       boundary = [
         "若下期取得借款明显回升、筹资转为净流入，需要看是正常滚续还是经营现金流转弱。",
         "若分红付息超过经营现金流，筹资净流出会消耗存量现金，需结合货币资金与短债覆盖判断。",
@@ -4464,16 +4492,16 @@
       metrics.push(anRow("现金及现金等价物净增加额", v, p, "amt", ""));
       const cniEnd = g("cf", "cash_end"), cniEndP = g("cf", "cash_end", "prev");
       if (cniEnd != null) metrics.push(anRow("期末现金及现金等价物余额", cniEnd, cniEndP, "amt", ""));
-      paragraphs.push("先看现金净额由什么拼成。经营活动 " + comp(ocf) + "、投资活动 " + comp(icf) + "、筹资活动 " + comp(fin) + (fx != null ? "、汇率影响 " + comp(fx) : "") + "，合计" + (v >= 0 ? "净增加 " : "净减少 ") + AN.amt(v) + "（上期" + (p != null && p < 0 ? "净减 " : "净增 ") + AN.amt(p) + "）。");
+      paragraphs.push("从现金及现金等价物净增加额的构成看，经营活动 " + comp(ocf) + "、投资活动 " + comp(icf) + "、筹资活动 " + comp(fin) + (fx != null ? "、汇率影响 " + comp(fx) : "") + "，合计" + (v >= 0 ? "净增加 " : "净减少 ") + AN.amt(v) + "（上期" + (p != null && p < 0 ? "净减 " : "净增 ") + AN.amt(p) + "）。");
       const finOut2 = (fin != null && fin < 0) ? Math.abs(fin) : 0;
-      paragraphs.push("再看现金增量的来源质量。" + (ocf != null && icf != null
+      paragraphs.push("从现金增量的来源质量看，" + (ocf != null && icf != null
         ? (ocf >= Math.abs(icf) + finOut2
-          ? "经营现金流 " + AN.amt(ocf) + " 足以同时覆盖投资净流出 " + AN.amt(icf) + (finOut2 ? " 与筹资净流出 " + AN.amt(fin) : "") + "，现金增加主要来自经营造血，含金量较高。"
+          ? "经营活动现金流量净额 " + AN.amt(ocf) + " 足以同时覆盖投资净流出 " + AN.amt(icf) + (finOut2 ? " 与筹资净流出 " + AN.amt(fin) : "") + "，现金增加主要来自经营活动，现金含量较高。"
           : ocf >= Math.abs(icf)
-            ? "经营现金流 " + AN.amt(ocf) + " 足以覆盖投资净流出 " + AN.amt(icf) + "，但加上筹资净流出 " + AN.amt(fin) + " 后不足，现金" + (v < 0 ? "净减少 " + AN.amt(v) : "净增加收窄至 " + AN.amt(v)) + "，缺口由存量现金或资产变现补足。"
-            : "经营现金流 " + AN.amt(ocf) + " 不足以覆盖投资净流出 " + AN.amt(icf) + "，缺口靠" + (fin != null && fin > 0 ? "筹资净流入 " + AN.amt(fin) : "存量现金或资产变现") + "补足，现金增量对外部融资或资产处置的依赖更高。")
+            ? "经营活动现金流量净额 " + AN.amt(ocf) + " 足以覆盖投资净流出 " + AN.amt(icf) + "，但加上筹资净流出 " + AN.amt(fin) + " 后不足，现金" + (v < 0 ? "净减少 " + AN.amt(v) : "净增加收窄至 " + AN.amt(v)) + "，缺口由存量现金或资产变现补足。"
+            : "经营活动现金流量净额 " + AN.amt(ocf) + " 不足以覆盖投资净流出 " + AN.amt(icf) + "，缺口靠" + (fin != null && fin > 0 ? "筹资净流入 " + AN.amt(fin) : "存量现金或资产变现") + "补足，现金增量对外部融资或资产处置的依赖较高。")
         : "经营或投资数据不完整，无法判断现金增量的来源。"));
-      paragraphs.push("怎么判断？" + (verdict === "watch" ? "现金及现金等价物由增转减，需要先看是分红/投资等主动支出，还是经营现金流转弱；若经营现金流仍能覆盖投资与分红，减少更多是资金配置，否则要警惕流动性收紧。" : verdict === "good" ? "经营现金流覆盖投资后仍有结余，现金实现内生增长，质量较好；下一步看结余是否用于分红、偿债或再投资。" : "现金净增加但要看来源：主要靠经营现金流则质量较高，主要靠筹资或存量资产变现则可持续性弱。"));
+      paragraphs.push("综合来看，" + (verdict === "watch" ? "现金及现金等价物由增转减，需先区分分红、投资等主动支出与经营活动现金流转弱；若经营活动现金流仍能覆盖投资与分红，减少更多属于资金配置，否则需警惕流动性收紧。" : verdict === "good" ? "经营活动现金流覆盖投资后仍有结余，现金实现内生增长，质量较好；下一步观察结余是否用于分红、偿债或再投资。" : "现金净增加需结合来源判断：主要来自经营活动则现金质量较高，主要来自筹资或存量资产变现则可持续性较弱。"));
       boundary = [
         "若下期经营现金流回落、投资支出维持，现金净增加可能转为净减少，需要看筹资补位情况。",
         "若现金净增加主要来自筹资或资产变现，而不是经营现金流，需要下调现金质量判断。",
@@ -4496,7 +4524,7 @@
     metrics.push(anRow("汇率变动影响", v, p, "amt", "外币现金折算差额"));
     if (cni2 != null) metrics.push(anRow("现金及现金等价物净增加额", cni2, cniP, "amt", ""));
     paragraphs.push("汇率变动对现金的影响是外币现金按期末汇率折算产生的差额，不是经营活动赚到的现金；本期 " + (v >= 0 ? "+" : "−") + fmtYi(Math.abs(v)) + " 亿元，上期 " + (p != null ? (p >= 0 ? "+" : "−") + fmtYi(Math.abs(p)) : "—") + " 亿元。");
-    paragraphs.push("怎么判断？" + (Math.abs(v) < 1 ? "金额很小，对现金净增加额的影响可以忽略，重点仍应放在经营、投资与筹资三项净额上。" : "金额不小，需要看外币资产/负债敞口与汇率波动；这部分变化不反映经营质量，但会影响期末现金余额。"));
+    paragraphs.push("综合来看，" + (Math.abs(v) < 1 ? "金额很小，对现金净增加额的影响可以忽略，重点仍应放在经营、投资与筹资三项净额上。" : "金额不小，需核查外币资产、负债敞口与汇率波动；该部分变化不反映经营质量，但会影响期末现金余额。"));
     boundary = ["若汇率波动加大，折算差额会放大现金净增加额的波动，需要与经营现金流分开看。", "信息缺口：外币现金币种结构与汇率敏感性未在本次提取的附注表中。"];
     tracking = ["汇率变动影响：" + (v >= 0 ? "+" : "−") + fmtYi(Math.abs(v)) + " 亿元（上期 " + (p != null ? (p >= 0 ? "+" : "−") + fmtYi(Math.abs(p)) : "—") + " 亿元）"];
     return { verdict: verdict, headline: headline, lead: lead, metrics: metrics, paragraphs: paragraphs, boundary: boundary, tracking: tracking };
@@ -4530,35 +4558,27 @@
     const a = deepAnalysis(rowkey, d, row, P);
     const vcls = a.verdict || "stable";
     let h = '<div class="dt-sec an-card an-' + vcls + '">'
-      + '<div class="an-card-h"><span class="an-badge">' + esc(a.verdictText) + "</span>"
-      + '<span class="lay-chip">报表事实</span>'
-      + '<h4 class="an-headline">' + esc(a.headline) + "</h4></div>"
+      + '<div class="an-card-top"><span class="an-badge">' + esc(a.verdictText) + "</span>"
+      + '<span class="lay-chip">报表事实</span></div>'
+      + '<h4 class="an-headline">' + esc(a.headline) + "</h4>"
       + '<p class="an-lead">' + esc(a.lead) + "</p></div>";
     if (a.metrics && a.metrics.length) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">报表事实 · 数据拆解</span>'
-        + '<span class="dt-sec-n">本期 vs 上期 · 与业务基准对照</span></div>'
-        + '<table class="dt-tbl an-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th><th class="n">变化</th><th>读数</th></tr></thead><tbody>'
+      h += '<div class="dt-sec an-block an-block-tbl"><div class="an-block-h"><span class="an-block-t">报表事实 · 数据拆解</span>'
+        + '<span class="an-block-n">本期 vs 上期 · 与业务基准对照</span></div>'
+        + '<div class="an-panel an-panel-tbl"><div class="an-tbl-wrap"><table class="dt-tbl an-tbl"><thead><tr><th>指标</th><th class="n">本期</th><th class="n">上期</th><th class="n">变化</th><th>读数</th></tr></thead><tbody>'
         + a.metrics.map(function (m) {
             return "<tr><td>" + esc(m.k) + '</td><td class="n">' + esc(m.cur) + '</td><td class="n">' + esc(m.prev)
               + '</td><td class="n">' + esc(m.d) + '</td><td class="an-note">' + esc(m.note || "") + "</td></tr>";
-          }).join("") + "</tbody></table></div>";
+          }).join("") + "</tbody></table></div></div></div>";
     }
     if (a.paragraphs && a.paragraphs.length) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">分析假设 · 数据推演</span>'
-        + '<span class="dt-sec-n">可能解释，需进一步证据验证；不作为结论</span></div><div class="an-prose">'
+      h += '<div class="dt-sec an-block an-block-prose"><div class="an-block-h"><span class="an-block-t">分析假设 · 数据推演</span>'
+        + '<span class="an-block-n">可能解释，需进一步证据验证；不作为结论</span></div>'
+        + '<div class="an-panel an-panel-prose"><div class="an-prose">'
         + a.paragraphs.map(function (p) { return "<p>" + esc(p) + "</p>"; }).join("")
-        + "</div></div>";
+        + "</div></div></div>";
     }
-    if ((a.boundary && a.boundary.length) || (a.tracking && a.tracking.length)) {
-      h += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">信息缺口与判断边界</span>'
-        + '<span class="dt-sec-n">缺什么 · 什么会改变判断 · 下一期看什么</span></div><div class="an-bt">'
-        + (a.boundary && a.boundary.length ? '<div class="an-bt-col"><div class="an-bt-h">信息缺口 / 什么会改变判断</div><ul>'
-          + a.boundary.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "")
-        + (a.tracking && a.tracking.length ? '<div class="an-bt-col"><div class="an-bt-h">下一期跟踪（含当前基准）</div><ul>'
-          + a.tracking.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "")
-        + "</div></div>";
-    }
-    h += '<div class="cal-note">依据：本报告三表两期数字、附注专项指标与现金流量表补充资料；公告、业绩说明会与行业数据未接入。以上为基于公开年报数据的分析，不构成投资建议。</div>';
+    h += '<div class="cal-note">依据：本报告三表两期数字、附注专项指标与现金流量表补充资料；以上为基于公开年报数据的分析，不构成投资建议。</div>';
     return h;
   }
 
@@ -4675,7 +4695,7 @@
       + '<span class="dt-sec-t">年报怎么解释这一变动</span>'
       + '<span class="dt-sec-n">全文检索 · 原文与页码</span></div></div>';
     h += chapterHTML("03", qTitle,
-      (hasAg || hasProv || hasNQ || hasImp || hasTurn) ? "附注专项 · 指标合看 · 业务说明" : "通用解读 · 业务说明",
+      (hasAg || hasProv || hasNQ || hasImp || hasTurn) ? "附注专项 · 指标合看 · 业务说明" : "科目对公司业务的意义",
       ch3);
 
     /* ---------- 04 报表之间的勾稽关系 ---------- */
@@ -4683,29 +4703,13 @@
        且只展示与本科目相关的勾稽主线与业务场景；其他科目整段不出现 */
     const art04 = articulationHTML(P, rowkey);
     if (art04) {
-      let ch4 = art04;
-      if (d && d.related && d.related.length) {
-        ch4 += '<div class="dt-sec"><div class="dt-sec-h"><span class="dt-sec-t">关联科目</span>'
-          + '<span class="dt-sec-n">' + d.related.length + ' 个 · 点按跳转</span></div><div class="rel-cmp">'
-          + d.related.map(function (r) {
-              const rk = r.stmt + "." + r.key;
-              const has = P && P.drilldowns && P.drilldowns[rk];
-              return '<div class="rel-cmp-row" data-related="' + esc(rk) + '" data-anchor="' + esc(r.anchor) + '">'
-                + '<div class="rel-cmp-main"><span class="rt-type">' + esc(r.relationType) + '</span>'
-                + '<span class="dt-rel-name">' + esc(r.label) + (has ? " ›" : "") + '</span>'
-                + '<span class="dt-rel-v">' + (r.cur == null ? "—" : fmtQian(r.cur))
-                + '<em>' + (r.chg == null ? "" : (r.chg >= 0 ? "+" : "") + (r.chg * 100).toFixed(2) + "%") + '</em></span></div>'
-                + '<div class="rel-cmp-sub">' + (r.note ? esc(r.note) + "　" : "") + (r.meaning ? "可能解释（待验证）：" + esc(r.meaning) : "")
-                + (r.evidence ? " · " + esc(r.evidence) : "") + '</div></div>';
-            }).join("") + "</div></div>";
-      }
-      h += chapterHTML("04", "报表之间的勾稽关系", "相关勾稽主线 · 相关业务场景", ch4,
-        "只展示与本科目相关的勾稽主线、关联科目与业务场景。");
+      h += chapterHTML("04", "报表之间的勾稽关系", "竖列增减逻辑 · 勾稽主线", art04,
+        "只展示与本科目相关的勾稽主线，按期初余额加、减本期变动推导期末余额，并与报表期末数核对差额。");
     }
 
-    /* ---------- 05 重点分析与情况概括（数据推演 · 交叉验证 · 判断边界） ---------- */
+    /* ---------- 05 重点分析与情况概括（数据推演 · 交叉验证） ---------- */
     const ch5 = analysisHTML(rowkey, d, row, P);
-    h += chapterHTML("05", "重点分析与情况概括", "数据推演 · 交叉验证 · 判断边界", ch5);
+    h += chapterHTML("05", "重点分析与情况概括", "数据推演 · 交叉验证", ch5);
 
     /* ---------- 辅助：同业对比 ---------- */
     h += '<div class="dt-sec" id="peerBox"><div class="dt-sec-h"><span class="dt-sec-t">同业对比</span>'
@@ -4889,6 +4893,8 @@
     S.pdf.width = null;
     renderPage();
     if (typeof setRTab === "function") setRTab("page");
+    $("#viewer").classList.add("open");
+    $("#viewScrim").classList.add("on");
     $$(".stmt tr.row").forEach(function (tr) { tr.classList.toggle("active", tr.getAttribute("data-anchor") === aid); });
   }
 
@@ -5114,10 +5120,9 @@
     const used = S.uploaded, lim = S.uploadLimit;
     const full = used >= lim;
     $("#upMeta").innerHTML = (S.pack ? "" : "")
-      + "已上传 <b>" + used + "</b>/" + lim + " 份"
-      + (full ? '<span class="up-full">名额已满，请先在左侧删除一份</span>'
-        : '<span class="up-left">还可上传 ' + (lim - used) + " 份</span>")
-      + '<span class="up-rule">3 家内置样例不占名额</span>';
+      + "已占用 <b>" + used + "</b>/" + lim + " 个名额"
+      + (full ? '<span class="up-full">名额已满，请先在左侧删除一份公司包</span>'
+        : '<span class="up-left">还可上传 ' + (lim - used) + " 份</span>");
     const dz = $("#dropzone");
     dz.classList.toggle("disabled", full);
     $("#fileInput").disabled = full;
@@ -5127,8 +5132,8 @@
     const fail = $("#upFail");
     fail.hidden = false;
     fail.className = "up-fail limit";
-    fail.textContent = "最多上传 " + S.uploadLimit + " 份年报，当前已上传 " + S.uploaded
-      + " 份。请先在左侧删除一份已上传的年报，再上传新的；3 家内置样例不占名额。";
+    fail.textContent = "最多保留 " + S.uploadLimit + " 份年报（含内置样例），当前已占用 " + S.uploaded
+      + " 个名额。请先在左侧删除一份公司包，再上传新的。";
   }
 
   function openUpload() {
@@ -5278,7 +5283,7 @@
       if (it.status === "err") return;
       if (allowed >= remain) {
         it.status = "err";
-        it.msg = "超出名额（最多 " + S.uploadLimit + " 份），请先删除一份已上传的年报";
+        it.msg = "超出名额（最多 " + S.uploadLimit + " 份，含内置样例），请先删除一份公司包";
         return;
       }
       allowed++;
@@ -5375,8 +5380,7 @@
     } else {
       S.samples = j.packs || [];
       S.uploadLimit = j.limit || 5;
-      S.uploaded = typeof j.uploaded === "number"
-        ? j.uploaded : S.samples.filter(function (s) { return s.source === "upload"; }).length;
+      S.uploaded = typeof j.uploaded === "number" ? j.uploaded : S.samples.length;
     }
     S.samples.forEach(function (s) { if (!s.source) s.source = "sample"; });
   }
@@ -5554,7 +5558,7 @@
 
     h += '<div class="step-body cmp-body">';
     /* 报表对比：沿用单家三表的表头与切表方式，只是每家一列 */
-    const NAV = [["bs", "资产负债表"], ["is", "利润表"], ["cf", "现金流量表"], ["cfs", "补充资料"]];
+    const NAV = [["bs", "资产负债表"], ["is", "利润表"], ["cf", "现金流量表"]];
     h += '<div class="step-nav stmt-nav">' + NAV.map(function (x) {
         return '<button class="snav' + (S.stmt === x[0] ? " active" : "") + '" data-stmt="' + x[0] + '">'
           + "<span>" + x[1] + "</span></button>";
@@ -6610,7 +6614,7 @@
       createdAt: new Date().toLocaleString("zh-CN")
     });
     const msg = document.getElementById("clSaveMsg");
-    if (msg) msg.textContent = "已保存证据卡（共 " + (S.cards || []).length + " 张），可在「跟着证据读」底部查看与导出。";
+    if (msg) msg.textContent = "已保存证据卡（共 " + (S.cards || []).length + " 张），可点顶部「导出证据卡」导出。";
   }
 
   function cardsHTML() {
@@ -6754,7 +6758,7 @@
   function exportEvidenceCards() {
     const cards = S.cards || [];
     if (!cards.length) {
-      window.alert("还没有保存证据卡。请先在「跟着证据读」完成任务第 6 步，或在观点核验里点「保存为证据卡」。");
+      window.alert("还没有保存证据卡。请先在观点核验里点「保存为证据卡」，再导出。");
       return;
     }
     const ts = new Date().toLocaleString("zh-CN");
@@ -6837,6 +6841,10 @@
     const primary = S.cmp.ids[S.cmp.ids.length - 1];
     if (S.cmp.ids.length >= 2) {
       S.detail = null; S.detailCtx = null;
+      $("#viewer").classList.remove("open", "expanded");
+      $("#viewScrim").classList.remove("on");
+      $("#expandScrim").classList.remove("on");
+      document.body.classList.remove("expanded");
       await Promise.all(S.cmp.ids.map(async function (id) {
         if (S.cmp.packs[id]) return;
         try {
@@ -6947,27 +6955,11 @@
       if (expS) { exportPrint(); return; }
       const mtr = t.closest("[data-metric]");
       if (mtr) { openMetric(mtr.getAttribute("data-metric"), mtr.getAttribute("data-formula"), mtr.getAttribute("data-metric2")); return; }
-      const chip = t.closest("[data-claim-chip]");
-      if (chip) { const q = chip.getAttribute("data-claim-chip"); $("#claimInput").value = q; openClaim(q); return; }
-      const sc = t.closest("[data-save-claim]");
-      if (sc) { saveClaimCard(); return; }
-      const btr = t.closest("[data-bt-run]");
-      if (btr) { runBoundaryAction(btr.getAttribute("data-bt-run")); return; }
       const cl = t.closest("[data-close]");
       if (cl) { closeModal(cl.getAttribute("data-close")); return; }
     });
 
-    $("#btnReconcile").addEventListener("click", openRecon);
     bindViewerDrag();
-    $("#claimForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      const q = $("#claimInput").value.trim();
-      if (!q) { $("#claimInput").focus(); return; }
-      openClaim(q);
-    });
-    $("#btnBoundary").addEventListener("click", openBoundary);
-    $("#btnExport").addEventListener("click", function () { exportEvidenceCards(); });
-
     $("#vZoomIn").addEventListener("click", function () { setZoom(1.28); });
     $("#vZoomOut").addEventListener("click", function () { setZoom(1 / 1.28); });
     $("#vPrev").addEventListener("click", function () { turnPage(-1); });
@@ -7017,7 +7009,7 @@
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") {
         toggleExpand(false);
-        ["uploadModal", "boundaryModal", "reconModal"].forEach(closeModal);
+        closeModal("uploadModal");
       }
     });
   }
@@ -7058,10 +7050,76 @@
       + p.parse.recon.filter(function (r) { return r.status === "不一致"; }).length + " 条、缺数据未校验 "
       + p.parse.recon.filter(function (r) { return r.status === "缺数据未校验"; }).length
       + " 条；这些勾稽关系未发现异常，但不能保证全部字段识别正确。<br>"
-      + "4. 三表为图片页时由 OCR 识别，结果需人工复核；本报告不含观点核验与证据卡（请用「导出证据卡」）。<br>"
+      + "4. 三表为图片页时由 OCR 识别，结果需人工复核；本报告不含观点核验与证据卡。<br>"
       + "5. 本工具仅用于公开信息核验与学习，不构成投资建议。生成时间 " + esc(ts) + "。</div>";
-    $("#printSheet").innerHTML = h;
-    setTimeout(function () { window.print(); }, 60);
+
+    const css = [
+      "* { box-sizing: border-box; }",
+      "body { margin: 0; background: #f5f5f7; color: #1d1d1f; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif; font-size: 12px; line-height: 1.65; -webkit-font-smoothing: antialiased; }",
+      ".report-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: rgba(255,255,255,.92); border-bottom: 1px solid #e8e8ed; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }",
+      ".report-bar b { font-size: 12px; font-weight: 600; }",
+      ".report-bar button { height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: #0071e3; color: #fff; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }",
+      ".report-bar button:hover { background: #0077ed; }",
+      ".print-sheet { max-width: 880px; margin: 24px auto 56px; padding: 40px 44px 48px; background: #fff; border: 1px solid #e8e8ed; border-radius: 14px; box-shadow: 0 8px 30px -18px rgba(0,0,0,.18); }",
+      ".p-cover { border-bottom: 2px solid #1d1d1f; padding-bottom: 24px; margin-bottom: 22px; }",
+      ".p-eyebrow { font-size: 9px; letter-spacing: .2em; color: #6e6e73; }",
+      ".p-title { font-size: 30px; font-weight: 650; letter-spacing: -.01em; margin: 10px 0 6px; line-height: 1.25; }",
+      ".p-sub { font-size: 12px; color: #424245; }",
+      ".p-meta { margin-top: 16px; display: grid; grid-template-columns: repeat(2,1fr); gap: 8px 32px; font-size: 11px; color: #424245; }",
+      ".p-meta div { border-bottom: 1px solid #d2d2d7; padding-bottom: 6px; }",
+      ".p-meta b { color: #1d1d1f; font-weight: 600; font-variant-numeric: tabular-nums; }",
+      ".p-summary { margin: 18px 0 8px; border-top: 1.5px solid #1d1d1f; }",
+      ".p-summary-h { font-size: 10px; letter-spacing: .14em; color: #424245; padding: 8px 0 6px; border-bottom: 1px solid #86868b; }",
+      ".p-sum-row { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 8px 0; border-bottom: 1px dotted #d2d2d7; font-size: 11px; }",
+      ".p-sum-no { color: #6e6e73; }",
+      ".p-sum-topic { font-weight: 600; }",
+      ".p-section { margin-top: 24px; }",
+      ".p-section-title { font-size: 16px; font-weight: 650; border-left: 3px solid #1d1d1f; padding-left: 10px; margin-bottom: 10px; }",
+      ".p-card { border: 1px solid #e8e8ed; border-radius: 8px; padding: 4px 14px; }",
+      ".p-card-h { font-size: 10px; letter-spacing: .06em; color: #6e6e73; padding: 10px 0 6px; border-bottom: 1px solid #d2d2d7; }",
+      ".p-row { display: grid; grid-template-columns: 1fr auto; gap: 24px; font-size: 11.5px; padding: 7px 0; border-bottom: 1px solid #f0f0f2; }",
+      ".p-row:last-child { border-bottom: 0; }",
+      ".p-v { font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }",
+      ".p-foot { margin-top: 26px; border-top: 1px solid #86868b; padding-top: 12px; font-size: 10px; color: #424245; line-height: 1.75; }",
+      "@media print {",
+      "  @page { size: A4; margin: 15mm 14mm; }",
+      "  body { background: #fff; }",
+      "  .report-bar { display: none !important; }",
+      "  .print-sheet { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }",
+      "  .p-cover { padding-bottom: 9mm; margin-bottom: 7mm; }",
+      "  .p-title { font-size: 25pt; margin: 3mm 0 2mm; }",
+      "  .p-sub { font-size: 10pt; }",
+      "  .p-meta { margin-top: 5mm; gap: 2mm 10mm; font-size: 9pt; }",
+      "  .p-meta div { padding-bottom: 1mm; }",
+      "  .p-summary { margin: 6mm 0 4mm; }",
+      "  .p-summary-h { font-size: 9pt; padding: 2mm 0 1.5mm; }",
+      "  .p-sum-row { grid-template-columns: 8mm 1fr; padding: 2mm 0; font-size: 9pt; }",
+      "  .p-section { margin-top: 8mm; }",
+      "  .p-section-title { font-size: 13pt; padding-left: 3mm; margin-bottom: 2mm; }",
+      "  .p-card { padding: 0 3mm; margin-bottom: 3mm; }",
+      "  .p-card-h { font-size: 8.5pt; padding: 2mm 0 1.5mm; }",
+      "  .p-row { font-size: 8.5pt; padding: .8mm 0; }",
+      "  .p-foot { margin-top: 7mm; padding-top: 3mm; font-size: 8pt; }",
+      "}"
+    ].join("\n");
+
+    const doc = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8">'
+      + '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+      + "<title>" + esc((p.company.short || p.company.name || "公司") + " · 三表解析报告") + "</title>"
+      + "<style>" + css + "</style></head><body>"
+      + '<div class="report-bar"><b>' + esc(p.company.name) + ' · 三表解析报告</b>'
+      + '<button type="button" onclick="window.print()">打印 / 另存为 PDF</button></div>'
+      + '<div class="print-sheet">' + h + "</div></body></html>";
+
+    const blob = new Blob([doc], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = ((p.company.short || p.company.name || "公司") + "-三表解析报告.html").replace(/[\\/:*?"<>|]/g, "_");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
 
   /* ============================================================ 启动 */
